@@ -258,7 +258,8 @@ Vue 3 + Element Plus（Vite 静态构建，Flask 托管）。**运行时不需�
 | `scripts/systemd/*.in` | ★全部 13 个 systemd 单元的模板★ `@SRC@/@BUILD@/@RUN@` 安装时替换。★凭据一行都没有★，由 `/etc/dga/*.env`(600) 提供 |
 | `scripts/make_dga_csv.py` | 生成 `dga_2321.csv`（原始 2321 条 + 12 行测试夹具），可重复、可审阅 |
 | `scripts/make_package.sh` | 打交付包 |
-| `doc/` | 任务 2.2 的验证/部署 .docx、漏报归因 csv、参考图 |
+| `.gitignore` | ★"什么随代码走"这件事有两份定义，必须对齐★ 一份是这里，一份是 `install.sh` 的 `_VENDOR_EXCLUDE`（vendor_pack 打包用）。漂了的表现是"打包能编、clone 下来编不了"。另外排除了 openssl 那 775 个**就地编译产物**（生成汇编/configdata.pm/opensslconf.h，全钉死本机架构）—— 见下条 |
+| `doc/` | 任务 2.2 的验证/部署 .docx、漏报归因 csv、参考图。★现场设备实拍(`*.jpg`)不进仓库★，界面参照价值已落进 `adv_edge_web/README.md` 的文字 |
 | `data/` | 样例/测试数据（`dga_2321.xlsx` 是 2321 条真实标注样本的**原件**，测试脚本读它） |
 | `dga_2321.csv` | 上面那份的 CSV 导出 + 补充夹具。★以 `补充-` 开头的行是造的★，按原始数据集算基线的脚本必须先剔掉它们，否则 `test_dga_2321.py` 那套数字对不上 |
 
