@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM"], "types": ["vite/client"],
+    "strict": true, "noUnusedLocals": true, "skipLibCheck": true,
+    "jsx": "preserve", "isolatedModules": true, "noEmit": true,
+    "paths": { "@/*": ["./src/*"] }, "baseUrl": "."
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue"]
+}

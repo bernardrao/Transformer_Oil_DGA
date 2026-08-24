@@ -1,0 +1,34 @@
+[Unit]
+Description=center_sink history 消费端（MQTT → ClickHouse 归档 + 报警 SOE）
+# broker 起来再起消费端；broker 没起也不致命（持久会话会重连补投）
+After=network-online.target center-sink-broker.service clickhouse-server.service
+Wants=network-online.target center-sink-broker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=@SRC@
+# ★凭据走环境，不入库★ 已用最小权限账号 center_sink（仅 SELECT/INSERT ON center.*，
+# 无 DDL/无其它库/无系统权，SQL RBAC 授予并实测验证过）。本文件含密码，已 chmod 600。
+# 改密码：ALTER USER center_sink IDENTIFIED WITH sha256_password BY '新密码'，同步改此处。
+Environment=MQTT_BROKER=127.0.0.1
+Environment=MQTT_PORT=15631
+# ★凭据不进仓库★ 用户名/口令由 /etc/dga/center.env 提供（chmod 600，不受版本控制）。
+# 前导 `-` = 文件不存在也不算失败：边缘机根本不需要这两个中心服务。
+# ★一服务一文件，绝不合并★ consumer 是可写账号、center_web 是只读账号，
+# 合成一个文件里两组同名变量，systemd 只留最后一组 —— 两个服务会
+# 拿到"张冠李戴"的用户名+口令，表现是 403/Authentication failed。
+EnvironmentFile=-/etc/dga/center-sink.env
+Environment=CLICKHOUSE_URL=http://localhost:8123
+Environment=CLICKHOUSE_DB=center
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 center_sink/ingest/history_consumer.py --config center_sink/ingest/bridge_map.json
+# ★崩溃自愈★ 与采集器同策略：永远重试。配合 persist-then-ack + 持久会话，
+# 重启后 broker 重投未确认消息 —— 崩溃不丢数据（见 center_sink/README.md）。
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+[Unit]
+Description=center_sink MQTT broker（mosquitto，docker 容器 ic_mqtt）
+# ★本机 docker 是 snap 版★（deb 的 docker.service 是 failed 的空壳，别依赖它）
+After=network-online.target snap.docker.dockerd.service
+Requires=snap.docker.dockerd.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+# ★数据卷必须持久★ mosquitto.conf 开了 persistence true；不挂卷的话容器一重建，
+# broker 落盘的 QoS1 消息与持久会话就没了 —— 等于白开持久化。
+ExecStartPre=-/usr/bin/docker rm -f ic_mqtt
+ExecStart=/usr/bin/docker run --rm --name ic_mqtt \
+    -p 127.0.0.1:15631:1883 \
+    -v center_sink_mqtt_data:/mosquitto/data \
+    docker_mqtt:latest
+ExecStop=/usr/bin/docker stop ic_mqtt
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

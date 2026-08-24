@@ -1,0 +1,108 @@
+    <!-- ═══ 配置页（HMI 风格：左竖菜单 + 右多行配置；内部 form/table 复用组件，仅换配色）═══ -->
+    <div id="page-config" class="page">
+      <div class="hmi">
+
+        <div class="hmi-title">
+          <span class="deco">|||</span>
+          <h2>配置管理</h2>
+          <span class="deco">|||</span>
+          <div class="sys-menu">
+            <button class="hist-btn" onclick="showPage('dga',null)">⌂ 主页</button>
+            <button class="hist-btn" onclick="showPage('logs',null)">≡ 日志</button>
+            <button class="hist-btn" onclick="showPage('stats',null)">▦ 信息</button>
+            <button class="hist-btn" onclick="showPage('config',null)">⚙ 配置</button>
+          </div>
+        </div>
+
+        <div class="hmi-panel">
+          <div class="hmi-phead">
+            <h3>参数配置</h3>
+            <button class="btn btn-sm btn-primary" onclick="cfgSaveBasic()">保存基础设置</button>
+          </div>
+          <!-- 左：分类菜单（含设备管理）；右：对应配置内容，字段一行一项 -->
+          <div class="cfg-layout">
+            <ul class="cfg-menu" id="cfgTabs">
+              <li class="tab-nav-item active" data-tab="tab-mqtt" onclick="switchTab(this,'cfgTabs')">MQTT</li>
+              <li class="tab-nav-item" data-tab="tab-web"   onclick="switchTab(this,'cfgTabs')">Web 服务</li>
+              <li class="tab-nav-item" data-tab="tab-cache" onclick="switchTab(this,'cfgTabs')">缓存</li>
+              <li class="tab-nav-item" data-tab="tab-log"   onclick="switchTab(this,'cfgTabs')">日志</li>
+              <li class="tab-nav-item" data-tab="tab-dev"   onclick="switchTab(this,'cfgTabs')">设备管理</li>
+            </ul>
+
+            <div class="cfg-body">
+              <!-- MQTT -->
+              <div id="tab-mqtt" class="tab-pane active">
+                <div class="form-row">
+                  <div class="form-group"><label>Broker 地址</label><input class="form-control" id="cfg-mqtt-broker"></div>
+                  <div class="form-group"><label>端口</label><input class="form-control" id="cfg-mqtt-port" type="number"></div>
+                  <div class="form-group"><label>Client ID</label><input class="form-control" id="cfg-mqtt-client_id"></div>
+                  <div class="form-group"><label>用户名</label><input class="form-control" id="cfg-mqtt-username"></div>
+                  <div class="form-group"><label>密码</label><input class="form-control" id="cfg-mqtt-password" type="password"></div>
+                  <div class="form-group"><label>Topic 前缀</label><input class="form-control" id="cfg-mqtt-topic_prefix"></div>
+                  <div class="form-group"><label>QoS</label>
+                    <select class="form-control" id="cfg-mqtt-qos"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></div>
+                  <div class="form-group"><label>Keepalive(s)</label><input class="form-control" id="cfg-mqtt-keepalive" type="number"></div>
+                  <div class="form-group"><label>Retain</label>
+                    <select class="form-control" id="cfg-mqtt-retain"><option value="false">否</option><option value="true">是</option></select></div>
+                </div>
+              </div>
+              <!-- Web -->
+              <div id="tab-web" class="tab-pane">
+                <div class="form-row">
+                  <div class="form-group"><label>监听端口</label><input class="form-control" id="cfg-web-port" type="number"></div>
+                  <div class="form-group"><label>绑定地址</label><input class="form-control" id="cfg-web-bind"></div>
+                  <div class="form-group"><label>TLS 证书路径</label><input class="form-control" id="cfg-web-tls_cert"></div>
+                  <div class="form-group"><label>TLS 私钥路径</label><input class="form-control" id="cfg-web-tls_key"></div>
+                  <div class="form-group"><label>启用 TLS</label>
+                    <select class="form-control" id="cfg-web-tls_enabled"><option value="false">否</option><option value="true">是</option></select></div>
+                </div>
+                <p class="form-hint">TLS 自签证书：<code>bash scripts/gen_cert.sh</code></p>
+              </div>
+              <!-- Cache -->
+              <div id="tab-cache" class="tab-pane">
+                <div class="form-row">
+                  <div class="form-group"><label>启用缓存</label>
+                    <select class="form-control" id="cfg-cache-enabled"><option value="true">是</option><option value="false">否</option></select></div>
+                  <div class="form-group"><label>数据库路径</label><input class="form-control" id="cfg-cache-db_path"></div>
+                  <div class="form-group"><label>保留时长(h)</label><input class="form-control" id="cfg-cache-retention_hours" type="number"></div>
+                  <div class="form-group"><label>最大行数</label><input class="form-control" id="cfg-cache-max_rows" type="number"></div>
+                  <div class="form-group"><label>历史主题</label><input class="form-control" id="cfg-cache-history_topic" placeholder="空=自动"></div>
+                  <div class="form-group"><label>指令主题</label><input class="form-control" id="cfg-cache-command_topic" placeholder="空=自动"></div>
+                  <div class="form-group"><label>回放间隔(ms)</label><input class="form-control" id="cfg-cache-replay_rate_ms" type="number"></div>
+                  <div class="form-group"><label>回放块大小</label><input class="form-control" id="cfg-cache-replay_chunk" type="number"></div>
+                </div>
+              </div>
+              <!-- Log -->
+              <div id="tab-log" class="tab-pane">
+                <div class="form-row">
+                  <div class="form-group"><label>日志级别</label>
+                    <select class="form-control" id="cfg-log-level">
+                      <option>debug</option><option>info</option><option>warn</option><option>error</option>
+                    </select></div>
+                  <div class="form-group"><label>日志文件</label><input class="form-control" id="cfg-log-file"></div>
+                  <div class="form-group"><label>单文件大小(B)</label><input class="form-control" id="cfg-log-max_bytes" type="number"></div>
+                  <div class="form-group"><label>备份数</label><input class="form-control" id="cfg-log-backup_count" type="number"></div>
+                </div>
+              </div>
+              <!-- 设备管理 -->
+              <div id="tab-dev" class="tab-pane">
+                <div class="cfg-dev-tools">
+                  <button class="btn btn-sm btn-success" onclick="devAdd()">＋ 添加设备</button>
+                </div>
+                <table class="table" id="devTable">
+                  <thead><tr>
+                    <th>ID</th><th>协议</th><th>地址 / 端口</th><th>点数 / 表数</th><th>轮询(s)</th><th>启用</th><th>操作</th>
+                  </tr></thead>
+                  <tbody id="devTableBody"><tr><td colspan="7" class="dim tc">加载中...</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hmi-note">
+          MQTT / 缓存参数保存后立即生效；设备连接参数重启后生效。
+        </div>
+
+      </div>
+    </div>

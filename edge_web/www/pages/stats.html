@@ -1,0 +1,71 @@
+    <!-- ═══ 系统信息页（导航枢纽，HMI 风格，与主页油中气体一致）═══ -->
+    <!-- 主屏「▦ 系统信息」进这里；本页再分流 主页/配置/日志。纯 Alpine，无专属 JS：
+         统计读 $store.rt 的派生 getter，服务器资源读 $store.rt.sysinfo（/api/sysinfo 后台线）。 -->
+    <div id="page-stats" class="page">
+      <div class="hmi">
+
+        <div class="hmi-title">
+          <span class="deco">|||</span>
+          <h2>系统信息</h2>
+          <span class="deco">|||</span>
+          <div class="sys-menu">
+            <button class="hist-btn" onclick="showPage('dga',null)">⌂ 主页</button>
+            <button class="hist-btn" onclick="showPage('logs',null)">≡ 日志</button>
+            <button class="hist-btn" onclick="showPage('stats',null)">▦ 信息</button>
+            <button class="hist-btn" onclick="showPage('config',null)">⚙ 配置</button>            
+          </div>
+        </div>
+
+        <div class="hmi-grid">
+          <!-- 左：导航 -->
+          <div class="hmi-panel" x-data>
+            <h3>采集控制</h3>
+            <div class="pb">
+                          
+              <!-- 运行中(paused=false)禁用「启动」；已暂停(paused=true)禁用「暂停」。
+                   直接看 status.paused，不用 dotOk（dotOk 还掺了 sseOk，网络抖动会误禁）。 -->
+              <button class="hmi-btn start" onclick="ctrl('resume')"
+                      :disabled="!$store.rt.status.paused">▶ 启动采集</button>
+              <button class="hmi-btn stop"  onclick="ctrl('pause')"
+                      :disabled="$store.rt.status.paused">‖ 暂停采集</button>
+              <div class="hmi-state">
+                <span class="lbl">采集</span>
+                <span class="val" x-text="$store.rt.dotOk ? '运行中' : '已暂停 / 已停'">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 中：服务器资源（宽列，容纳长字符串）-->
+          <div class="hmi-panel" x-data>
+            <h3>服务器资源</h3>
+            <div class="pb">
+              <div class="stat-row"><span class="sl">CPU</span><span class="sv" x-text="$store.rt.sysinfo.cpu || '—'">—</span></div>
+              <div class="stat-row"><span class="sl">内存</span><span class="sv" x-text="$store.rt.sysinfo.mem || '—'">—</span></div>
+              <div class="stat-row"><span class="sl">数据库</span><span class="sv" x-text="$store.rt.sysinfo.db || '—'">—</span></div>
+              <div class="stat-row"><span class="sl">硬盘</span><span class="sv" x-text="$store.rt.sysinfo.disk || '—'">—</span></div>
+              <div class="hmi-sub">每 5 秒刷新，需固件支持 /api/sysinfo；旧版显示「—」</div>
+            </div>
+          </div>
+
+          <!-- 右：运行统计（短数字）-->
+          <div class="hmi-panel" x-data>
+            <h3>运行统计</h3>
+            <div class="pb">
+              <div class="stat-row"><span class="sl">Broker</span><span class="sv" x-text="$store.rt.broker">—</span></div>
+              <div class="stat-row"><span class="sl">设备数</span><span class="sv" x-text="$store.rt.devCount">—</span></div>
+              <div class="stat-row"><span class="sl">全局采集</span><span class="sv" x-text="$store.rt.gTotal">—</span></div>
+              <div class="stat-row"><span class="sl">全局错误</span><span class="sv" x-text="$store.rt.gErr">—</span></div>
+              <div class="stat-row"><span class="sl">MQTT 发布</span><span class="sv" x-text="$store.rt.gPub">—</span></div>
+            </div>
+          </div>
+        </div>
+
+       
+        <div class="hmi-note">
+          「启动 / 暂停」只切换采集是否<b>下发采数</b>，采集程序与本页面始终在线、可随时恢复；
+          主页面板上的「开始 / 停止」只定格<b>该台</b>变压器的画面显示，两者不同。
+          <br>（彻底关停整个采集程序请走后台运维，不在触摸屏上操作——那会连同本监控页一起停掉、现场无法再启。）
+        </div>
+
+      </div>
+    </div>

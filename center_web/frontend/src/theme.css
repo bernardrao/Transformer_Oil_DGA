@@ -1,0 +1,187 @@
+/* theme.css — 四主题设计令牌（day / dusk / night / bright）
+ *
+ * ★色值来自 OpenBridge 6.1 官方令牌★，不是手调的：
+ *   npm pack @oicl/openbridge-webcomponents@1.0.1
+ *   → package/src/palettes/variables.css 里的 :root[data-obc-theme="<主题>"]
+ * 重新提取：python3 center_web/tools/extract_openbridge.py
+ *
+ * OpenBridge 是面向船桥/工业安全关键场合的开放设计系统，四个主题各有用途：
+ *   day    白天，浅底（默认）
+ *   bright 强光直射下的高对比浅底
+ *   dusk   黄昏，深灰底
+ *   night  ★夜航模式★ 纯黑底 + 琥珀色前景 —— 为保护暗适应视力，
+ *          不能出现亮蓝/亮白，这不是审美偏好而是安全要求
+ *
+ * 切换方式：<html data-theme="day|dusk|night|bright">，见 lib/theme.ts。
+ *
+ * ⚠️ 与 edge_web 的关系：边缘侧仍是 GitHub-dark（#0d1117）。
+ * "边缘/中心同一套视觉语言"这条**暂时不成立**，是待决事项不是疏忽。
+ */
+
+/* ── day：白天浅底（默认）────────────────────────────────────────────────── */
+:root,
+:root[data-theme='day'] {
+  --bg:        #F7F7F7;   /* container-background */
+  --panel:     #FCFCFC;   /* container-global */
+  --panel2:    #F0F0F0;   /* container-section */
+  --backdrop:  #E0E0E0;
+  --border:    #DDDDDD;
+  --border-hi: #BEBEBE;
+  --text:      #1F1F1F;   /* element-active */
+  --text-2:    #535353;   /* element-neutral */
+  --dim:       #707070;   /* element-inactive */
+  --disabled:  #BEBEBE;
+  --red:       #E30019;   /* alert-alarm  → 二级告警 */
+  --orange:    #FE9413;   /* alert-warning */
+  --yellow:    #DBC922;   /* alert-caution → 一级注意 */
+  --green:     #008300;   /* alert-running → 正常 */
+  --primary:   #1D3C67;   /* instrument-enhanced-primary */
+  --on-primary:#FFFFFF;
+  --accent-2:  #2D548B;
+  color-scheme: light;
+}
+
+/* ── bright：强光高对比浅底 ─────────────────────────────────────────────── */
+:root[data-theme='bright'] {
+  --bg:        #FCFCFC;
+  --panel:     #FCFCFC;
+  --panel2:    #FCFCFC;
+  --backdrop:  #FCFCFC;
+  --border:    #0A0A0A;
+  --border-hi: #0A0A0A;
+  --text:      #1A1A1A;
+  --text-2:    #3D3D3D;
+  --dim:       #535353;
+  --disabled:  #BEBEBE;
+  --red:       #EB0014;
+  --orange:    #FE9413;
+  --yellow:    #DBC922;
+  --green:     #068306;
+  --primary:   #1D3C67;
+  --on-primary:#FFFFFF;
+  --accent-2:  #2D548B;
+  color-scheme: light;
+}
+
+/* ── dusk：黄昏深灰底 ──────────────────────────────────────────────────── */
+:root[data-theme='dusk'] {
+  --bg:        #1F1F1F;
+  --panel:     #2E2E2E;
+  --panel2:    #262626;
+  --backdrop:  #0F0F0F;
+  --border:    #535353;
+  --border-hi: #434343;
+  --text:      #E9E9E9;
+  --text-2:    #B0B0B0;
+  --dim:       #BDBDBD;
+  --disabled:  #505050;
+  --red:       #E1000E;
+  --orange:    #FA7D00;
+  --yellow:    #DBB119;
+  --green:     #2DD903;
+  --primary:   #B1D6FF;   /* 深底上用浅蓝做强调，文字要用深色 */
+  --on-primary:#1F1F1F;
+  --accent-2:  #84B3EF;
+  color-scheme: dark;
+}
+
+/* ── night：夜航模式，纯黑 + 琥珀 ───────────────────────────────────────── */
+/* ★这里不要"顺手加点蓝色"★：夜航模式的全部意义是保护暗适应视力，
+   任何亮蓝/亮白都会破坏它。前景色系由 OpenBridge 规定为琥珀。 */
+:root[data-theme='night'] {
+  --bg:        #000000;
+  --panel:     #000000;
+  --panel2:    #000000;
+  --backdrop:  #000000;
+  --border:    #5D5D5D;
+  --border-hi: #48341F;
+  --text:      #EAA75E;
+  --text-2:    #C78842;
+  --dim:       #B79F84;
+  --disabled:  #48341F;
+  --red:       #E90F20;
+  --orange:    #BA5A00;
+  --yellow:    #897300;
+  --green:     #008800;
+  --primary:   #58C8A2;
+  --on-primary:#000000;
+  --accent-2:  #38A784;
+  color-scheme: dark;
+}
+
+/* ── 结构性令牌（不随主题变）───────────────────────────────────────────── */
+:root {
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  --radius: 10px;
+  --sidebar-w: 220px;
+}
+
+/* ── Element Plus 令牌映射 ──────────────────────────────────────────────
+   ★必须挂在 :root[data-theme] 上，不能只写 :root★
+   Element Plus 的暗色变量定义在 `html.dark`（特异度 0,1,1），
+   而 `:root`（0,1,0）打不过它 —— 早期版本就是这样被静默覆盖的：
+   页面看着没错，但 el-tag 用的是 EP 自带的 #e6a23c 而不是我们的告警色。
+   `:root[data-theme=...]` 是 (0,2,0)，能稳定压过。 */
+:root[data-theme='day'],
+:root[data-theme='dusk'],
+:root[data-theme='night'],
+:root[data-theme='bright'] {
+  --el-bg-color: var(--panel);
+  --el-bg-color-overlay: var(--panel);
+  --el-bg-color-page: var(--bg);
+  --el-text-color-primary: var(--text);
+  --el-text-color-regular: var(--text-2);
+  --el-text-color-secondary: var(--dim);
+  --el-text-color-placeholder: var(--dim);
+  --el-text-color-disabled: var(--disabled);
+  --el-border-color: var(--border);
+  --el-border-color-light: var(--border);
+  --el-border-color-lighter: var(--border);
+  --el-border-color-extra-light: var(--border);
+  --el-color-primary: var(--primary);
+  --el-color-success: var(--green);
+  --el-color-warning: var(--yellow);
+  --el-color-danger: var(--red);
+  --el-color-error: var(--red);
+  --el-color-info: var(--dim);
+  --el-fill-color-blank: var(--panel);
+  --el-fill-color-light: var(--panel2);
+  --el-fill-color-lighter: var(--panel2);
+  --el-mask-color: color-mix(in srgb, var(--bg) 75%, transparent);
+  --el-disabled-bg-color: var(--panel2);
+}
+
+/* ── 基础 ─────────────────────────────────────────────────────────────── */
+* { box-sizing: border-box }
+html, body, #app { height: 100%; margin: 0 }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+               'Microsoft YaHei', Arial, sans-serif;
+}
+.mono { font-family: var(--mono) }
+.dim  { color: var(--dim) }
+
+.el-card {
+  background: var(--panel) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius) !important;
+  color: var(--text) !important;
+}
+.el-card__header { border-bottom: 1px solid var(--border) !important; padding: 13px 16px !important }
+.el-card__body { padding: 14px 16px !important }
+
+.el-table, .el-table__inner-wrapper, .el-table tr, .el-table th.el-table__cell {
+  background: transparent !important;
+}
+.el-table { color: var(--text) !important }
+.el-table th.el-table__cell { color: var(--dim) !important; font-weight: 500 !important }
+.el-table td.el-table__cell, .el-table th.el-table__cell {
+  border-bottom: 1px solid var(--border) !important;
+}
+.el-table--enable-row-hover .el-table__body tr:hover > td.el-table__cell {
+  background: var(--panel2) !important;
+}
+.el-table::before { display: none }

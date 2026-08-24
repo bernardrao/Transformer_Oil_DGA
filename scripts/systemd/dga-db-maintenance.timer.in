@@ -1,0 +1,10 @@
+[Unit]
+Description=每日触发 DGA stack.db 维护（低峰）
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

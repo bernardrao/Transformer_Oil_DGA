@@ -1,0 +1,9 @@
+{
+  "name": "adv-edge-web-test",
+  "version": "1.0.0",
+  "private": true,
+  "description": "边缘高级版 Web 渲染回归（Playwright，1080×1920 竖屏，打真实后端）",
+  "scripts": { "test": "node render_check.js" },
+  "devDependencies": { "playwright": "^1.62.0", "playwright-core": "^1.50.0" },
+  "comment": "★必须用 Playwright 自带的 chromium★——jsdom 不执行 type=module，而 Vite 产物是 ESM"
+}

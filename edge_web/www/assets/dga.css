@@ -1,0 +1,288 @@
+/* dga.css — 变压器油中溶解气体在线监测页（HMI 深蓝科技风，参考现场装置面板） */
+
+#page-dga { padding: 0; }
+
+.hmi {
+  background: linear-gradient(160deg, #041033 0%, #061a4a 55%, #04102e 100%);
+  border: 1px solid #1e5aa8;
+  border-radius: 6px;
+  padding: 14px;
+  color: #cfe6ff;
+  font-family: "Consolas", "Microsoft YaHei", monospace;
+  min-height: 640px;
+}
+
+/* ── 标题栏 ─────────────────────────────────────────────── */
+.hmi-title {
+  display: flex; align-items: center; justify-content: center;
+  position: relative;
+  border-bottom: 1px solid #1e5aa8;
+  padding-bottom: 10px; margin-bottom: 14px;
+}
+.hmi-title h2 {
+  margin: 0; font-size: 22px; letter-spacing: 4px; font-weight: 600;
+  color: #7fd4ff; text-shadow: 0 0 12px rgba(64,180,255,.75);
+}
+.hmi-title .deco { color: #2b6fc4; letter-spacing: -2px; font-size: 20px; padding: 0 14px; }
+
+/* .hmi-title .hist-btn {
+  position: absolute; right: 0; top: -2px;
+  background: #0b2a5e; border: 1px solid #2b7fd4; color: #8fd8ff;
+  border-radius: 4px; padding: 5px 10px; cursor: pointer; font-size: 12px;
+} */
+
+.hmi-title .sys-menu {
+  position: absolute; right: 0;
+  display: flex; gap: 8px;
+}
+.hmi-title .hist-btn {
+   top: -2px;
+  background: #0b2a5e; border: 1px solid #2b7fd4; color: #8fd8ff;
+  border-radius: 4px; padding: 5px 10px; cursor: pointer; font-size: 12px;
+} 
+.hmi-title .hist-btn:hover { background: #12417f; }
+
+/* ── 三栏布局 ───────────────────────────────────────────── */
+.hmi-grid { display: grid; grid-template-columns: 232px 1fr 260px; gap: 12px; }
+
+.hmi-panel { border: 1px solid #1e5aa8; border-radius: 4px; background: rgba(8,28,72,.55);text-align: right;}
+.hmi-panel > h3 {
+  margin: 0; padding: 7px 0; text-align: center; font-size: 15px; letter-spacing: 3px;
+  color: #6ec8ff; border-bottom: 1px solid #1e5aa8; font-weight: 600;
+}
+.hmi-panel > .pb { padding: 12px; }
+
+/* ── 左：运行控制 ───────────────────────────────────────── */
+.hmi-radio { display: flex; align-items: center; gap: 9px; margin-bottom: 13px; font-size: 14px; }
+.hmi-radio .dotm {
+  width: 15px; height: 15px; border-radius: 50%; border: 2px solid #3d8fd8; flex: 0 0 auto;
+}
+.hmi-radio.on .dotm { background: #37b6ff; box-shadow: 0 0 9px #37b6ff inset, 0 0 7px #37b6ff; }
+
+.hmi-state {
+  display: flex; align-items: center; gap: 8px; margin: 16px 0 12px;
+  border: 0px solid #2b7fd4; border-radius: 4px; padding: 7px 9px;
+}
+.hmi-state .lbl { color: #6ec8ff; font-size: 13px; }
+.hmi-state .val {
+  flex: 1; text-align: center; background: #0a2c62;
+  border: 0px solid #3d8fd8; border-radius: 3px; padding: 3px 6px; font-size: 13px; color: #d8f0ff;
+}
+.hmi-btn {
+  display: block; width: 100%; margin-top: 9px; padding: 9px 0;
+  border-radius: 4px; border: 1px solid #3d8fd8; cursor: pointer;
+  font-size: 15px; letter-spacing: 3px; font-family: inherit;
+}
+.hmi-btn.start { background: linear-gradient(180deg,#4fd2ff,#1a86d8); color: #04223f; font-weight: 700; }
+.hmi-btn.stop  { background: rgba(10,40,90,.8); color: #8fd8ff; }
+.hmi-btn:hover { filter: brightness(1.15); }
+/* 禁用态：运行时禁「开始」、停止时禁「停止」——灰化、禁点、去 hover 高亮 */
+.hmi-btn:disabled,
+.hmi-btn:disabled:hover { opacity: .3; cursor: not-allowed; filter: none; box-shadow: none; }
+
+/* 画面定格：数字停住时必须一眼看得出是「定格」而不是「采集挂了」。
+   琥珀色边框 + 时间戳变色，与正常运行的蓝色系明显区分。 */
+/* ★定格样式不要碰 .gas-row .gv 的边框★ 那里承载的是告警严重级别(橙/红/紫)，
+   盖掉它就等于定格期间看不出严重程度了。定格用时钟/状态框/按钮来表达。 */
+#page-dga.frozen .hmi-state .val { border-color: #d8a33d; color: #ffe3a8; }
+#page-dga.frozen #dga-clock { color: #ffc94d; font-weight: 700; }
+#page-dga.frozen .hmi-btn.stop { background: #d8a33d; color: #2a1a00; font-weight: 700; }
+
+/* ── 中：实时数据 ───────────────────────────────────────── */
+.gas-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+
+.gas-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.gas-row .gl { width: 74px; font-size: 13.5px; color: #bfe0ff; flex: 0 0 auto; }
+.gas-row .gv {
+  flex: 1; text-align: center; background: #071f47; border: 1px solid #2b7fd4;
+  border-radius: 3px; padding: 4px 6px; font-size: 14px; color: #ffffff; min-width: 62px;
+}
+.gas-row .gu { width: 42px; font-size: 12px; color: #6ec8ff; flex: 0 0 auto;text-align:left; }
+/* 标签文字**一律同色**，不因是否参与诊断、是否有数据而变。
+   有没有数据从数值本身(「—」)就看得出来，不需要再靠标签颜色重复表达一遍。
+   （曾把参与三比值诊断的 5 种气体标成琥珀色，已按要求去掉。） */
+/* ── 严重级别：只改**边框**颜色，字体颜色一律不动 ──────────
+   0绿=正常 1橙=注意 2红=告警 3紫=严重；sevna=判不了(无数据/无阈值)。
+   ★sevna 绝不能用绿色★ 没测到的量顶着绿框看起来就是"正常"，那是显示层的漏报，
+   所以给中性灰 + 虚线，与"确实测到且正常"的绿色实线明确区分。 */
+.gas-row.sev0 .gv  { border-color: #3ec46b; }
+.gas-row.sev1 .gv  { border-color: #ff9f2e; box-shadow: 0 0 7px rgba(255,159,46,.45) inset; }
+.gas-row.sev2 .gv  { border-color: #ff4d3d; box-shadow: 0 0 8px rgba(255,77,61,.5) inset; }
+.gas-row.sev3 .gv  { border-color: #c264ff; box-shadow: 0 0 10px rgba(194,100,255,.6) inset; }
+.gas-row.sevna .gv { border-color: #3a4a63; border-style: dashed; }  /* 无数据 */
+.gas-row.sevnt .gv { border-color: #4a6180; }                        /* 有数但无阈值 */
+/* 二级以上加粗边框，远看也能分出来（仍不动字体颜色） */
+.gas-row.sev2 .gv, .gas-row.sev3 .gv { border-width: 2px; }
+/* 注：.key(参与三比值诊断的5种气体) 不再有任何专属配色 —— 边框全部交给级别色，
+   标签文字与其余气体同色。上面的 .sevN 规则天然作用到这五行，无需重复定义。 */
+
+/* 质量非 GOOD：数据不可信，必须一眼看出（绝不静默显示为正常值）。
+   ★优先级最高★ 放在级别色之后，盖掉一切——"这个数不可信"比"它越没越限"更要紧。 */
+.gas-row.bad .gv { border-color: #e0574a; color: #ff9d92; background: #3a0f0c;
+                   border-style: solid; border-width: 1px; }
+
+.hmi-clock {
+  margin-top: 12px; text-align: center; font-size: 19px; letter-spacing: 3px;
+  color: #d8f0ff; background: #071f47; border: 1px solid #2b7fd4;
+  border-radius: 3px; padding: 6px;
+}
+
+/* ── 右：告警 ───────────────────────────────────────────── */
+.alm-row { display: flex; align-items: center; gap: 10px; padding: 6px 2px; font-size: 13.5px; }
+.alm-led {
+  width: 14px; height: 14px; border-radius: 50%; flex: 0 0 auto;
+  background: #2b6b3a; box-shadow: 0 0 6px rgba(60,220,110,.5);
+}
+/* 告警灯：lv0绿(正常) lv1橙(注意) lv2红(告警) lv3紫(报警) lv4紫描边(停运)，
+   na灰(判不了)。级别越高闪得越快；紫色档不闪反而更醒目(常亮强辉)。
+   ★lv4 是 2026-08-07 加的第 4 级★ 现在没有任何一条规则填到第 4 个数，画不出来；
+   但样式必须先在（缺了它 lv4 会退化成一个没有任何 .alm-row.lvN 命中的默认绿点 ——
+   最高等级的报警在屏幕上是绿的，那是显示层的漏报）。
+   与 lv3 同色相、靠白色描边 + 加粗字重 + 「停运」文字区分，与 adv_edge_web
+   的 .lv-trip 同一个思路：文字是唯一不依赖色觉与分辨率的那个通道。 */
+.alm-row.lv0 .alm-led { background: #58e07a; box-shadow: 0 0 9px #58e07a; }
+.alm-row.lv1 .alm-led { background: #ff9f2e; box-shadow: 0 0 11px #ff9f2e; animation: almblink 1.6s infinite; }
+.alm-row.lv2 .alm-led { background: #ff5545; box-shadow: 0 0 12px #ff5545; animation: almblink 1s infinite; }
+.alm-row.lv3 .alm-led { background: #c264ff; box-shadow: 0 0 16px #c264ff, 0 0 26px rgba(194,100,255,.6); }
+.alm-row.lv4 .alm-led { background: #c264ff; box-shadow: 0 0 18px #c264ff, 0 0 30px rgba(194,100,255,.75);
+                        border: 2px solid #fff; }
+.alm-row.na  .alm-led { background: #3a4a63; box-shadow: none; }
+.alm-row.lv1 { color: #ffce8a; }
+.alm-row.lv2 { color: #ff9d92; }
+.alm-row.lv3 { color: #e0b3ff; font-weight: 700; }
+.alm-row.lv4 { color: #f0d6ff; font-weight: 800; text-decoration: underline; }
+.alm-row.na  { color: #6b7d97; }
+/* 级别徽标：橙/红/紫三级用文字兜底，不让判读只依赖颜色（色觉障碍/黑白打印） */
+.alm-tag {
+  margin-left: auto; font-size: 11px; padding: 1px 6px; border-radius: 8px;
+  border: 1px solid currentColor; flex: 0 0 auto;
+}
+@keyframes almblink { 50% { opacity: .35; } }
+
+/* ── 顶部：变压器选择 + 诊断结论条 ───────────────────────── */
+.hmi-bar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-bottom: 12px; padding: 9px 11px;
+  border-bottom: 1px solid #1e5aa8; border-radius: 4px; /* background: rgba(8,28,72,.55); */
+}
+.hmi-bar label { color: #6ec8ff; font-size: 13px; }
+.hmi-bar select {
+  background: #071f47; color: #d8f0ff; border: 1px solid #2b7fd4;
+  border-radius: 3px; padding: 5px 9px; font-family: inherit; font-size: 13px;
+}
+.hmi-bar .spacer { flex: 1; }
+.hmi-bar .nameplate { font-size: 12px; color: #c2d7ef; }
+
+.verdict { padding: 4px 12px; border-radius: 3px; font-size: 13px; letter-spacing: 1px; }
+.verdict.normal { /* background: #10402a;*/ color: #6ef2a0; /*border: 1px solid #2f9a5f;*/ }
+.verdict.review { /* background: #4a2a08;*/ color: #ffc46b; /*border: 1px solid #d08a2a;*/ }
+.verdict.none   { /* background: #1a2a44;*/ color: #7fa8d8; /*border: 1px solid #2b5a90;*/ }
+
+.hmi-note {
+  margin-top: 11px; font-size: 11.5px; color: #6f9ccc; line-height: 1.65;
+  border-top: 1px solid #163f78; padding-top: 9px;
+}
+.hmi-note b { color: #8fd8ff; }
+
+/* ── 气体行可点击（点击弹出趋势）+ 趋势弹窗 ─────────────────────────────────── */
+.gas-row.clickable { cursor: pointer; }
+.gas-row.clickable:hover { filter: brightness(1.18); outline: 1px solid #2f6fb0; }
+
+.trend-modal {
+  display: none; position: fixed; inset: 0; z-index: 9500;
+  background: rgba(4, 12, 26, .74);
+  align-items: center; justify-content: center;
+}
+.trend-modal.open { display: flex; }
+.trend-box {
+  width: min(760px, 94vw); background: #0c1b33;
+  border: 1px solid #1d4a86; border-radius: 8px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, .55); overflow: hidden;
+}
+.trend-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px; background: #10315c; color: #cfe6ff;
+  font-size: 15px; font-weight: 600; border-bottom: 1px solid #1d4a86;
+}
+.trend-close {
+  background: transparent; border: none; color: #9db9dd;
+  font-size: 18px; cursor: pointer; line-height: 1; padding: 2px 6px;
+}
+.trend-close:hover { color: #fff; }
+.trend-canvas-wrap { padding: 12px 4px 4px; }
+.trend-canvas-wrap canvas { display: block; width: 100%; }
+.trend-foot { padding: 6px 16px 12px; font-size: 11px; color: #6f9ccc; }
+
+/* ── 系统信息页（HMI 风格，复用 .hmi/.hmi-grid/.hmi-panel）─────────────────────── */
+#page-stats { padding: 0; }
+#page-stats .hmi { min-height: 560px; }
+.hmi-btn.nav { background: rgba(10, 40, 90, .85); color: #8fd8ff; letter-spacing: 1px; text-align: center; }
+.stat-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13.5px; }
+.stat-row .sl { width: 76px; color: #6ec8ff; flex: 0 0 auto; }
+.stat-row .sv {
+  flex: 1; text-align: center; background: #071f47; border: 0px solid #2b7fd4;
+  border-radius: 3px; padding: 5px 8px; color: #d8f0ff; font-size: 13px; word-break: break-all;text-align:left;
+}
+.hmi-sub { margin-top: 10px; font-size: 11px; color: #6f9ccc; line-height: 1.5; }
+
+/* 采集控制条：整页最下方，横向一排（覆盖 hmi-btn 的 block/满宽）─────────────── */
+.ctrl-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.ctrl-bar .hmi-state { margin: 0; min-width: 190px; }
+.ctrl-bar .hmi-btn { width: auto; margin-top: 0; padding: 9px 24px; }
+
+/* ── 配置页 / 日志页：HMI 外壳 ────────────────────────────────────────────────
+   复用 form/table/tab/log 组件，只在本页子树把主题变量改成 HMI 深蓝板，组件自动重着色。
+   （.content-wrapper 设的是浅色主题；#page-… 前缀特异性更高，故此处覆盖生效。）*/
+#page-config, #page-logs { padding: 0; }
+#page-config .hmi, #page-logs .hmi {
+  --bg:     #071d47;   /* 输入框底 */
+  --panel:  rgba(8,28,72,.55);
+  --panel2: #0c2f66;   /* 表头 / tab 底 */
+  --border: #1e5aa8;
+  --text:   #d8f0ff;
+  --dim:    #7fb0e0;
+  --blue:   #37b6ff;
+}
+/* 这两页面板内左对齐（stats/dga 的右对齐是给 stat-row 的，不适合表单/表格）*/
+#page-config .hmi-panel, #page-logs .hmi-panel { text-align: left; margin-bottom: 12px; }
+#page-config .hmi-panel:last-child, #page-logs .hmi-panel:last-child { margin-bottom: 0; }
+/* 面板头：标题（左）+ 操作按钮（右）一行 */
+.hmi-phead {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 7px 12px; border-bottom: 1px solid #1e5aa8;
+}
+.hmi-phead h3 { margin: 0; font-size: 15px; letter-spacing: 3px; color: #6ec8ff; font-weight: 600; }
+/* 表格 / 日志贴边（去掉 .pb 的 12px 内边距）*/
+.pb-flush { padding: 0 !important; }
+/* 日志行分隔线回深蓝（覆盖 .content-wrapper .ll 的浅色覆盖：本处 id 特异性更高）*/
+#page-logs .ll { border-bottom-color: rgba(30,90,168,.35); }
+#page-logs .ll:hover { background: rgba(12,47,102,.5); }
+/* 自动滚动开关 */
+.log-auto { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #7fb0e0; cursor: pointer; }
+
+/* ── 配置页：左竖菜单 + 右配置内容 ───────────────────────────────────────────── */
+.cfg-layout { display: grid; grid-template-columns: 168px 1fr; min-height: 340px; }
+/* 左菜单（复用 .tab-nav-item，改为纵向竖条）*/
+.cfg-menu { list-style: none; margin: 0; padding: 8px 0; border-right: 1px solid #1e5aa8; }
+.cfg-menu .tab-nav-item {
+  display: block; padding: 11px 16px; font-size: 13.5px; letter-spacing: 1px;
+  color: #8fb8e0; cursor: pointer; border: 0; border-left: 3px solid transparent; margin: 0;
+  transition: background .12s, color .12s;
+}
+.cfg-menu .tab-nav-item:hover { background: rgba(12,47,102,.45); color: #d8f0ff; }
+.cfg-menu .tab-nav-item.active {
+  background: rgba(12,47,102,.7); color: #4fd2ff; border-left-color: #4fd2ff;
+}
+/* 右配置区：字段一行一项（label 左 + 输入右）*/
+.cfg-body { padding: 12px 20px 16px; }
+.cfg-body .form-row { display: flex; flex-direction: column; gap: 0; }
+.cfg-body .form-group {
+  flex-direction: row; align-items: center; min-width: 0; padding: 9px 0;
+  border-bottom: 1px dashed rgba(30,90,168,.28);
+}
+.cfg-body .form-group:last-child { border-bottom: 0; }
+.cfg-body .form-group label { flex: 0 0 128px; margin: 0; font-size: 12.5px; color: #7fb0e0; }
+.cfg-body .form-group .form-control { flex: 1; max-width: 440px; }
+.cfg-body .form-hint { margin-top: 12px; }
+/* 设备管理工具条（＋添加设备 靠右）*/
+.cfg-dev-tools { display: flex; justify-content: flex-end; margin-bottom: 10px; }

@@ -1,0 +1,33 @@
+[Unit]
+Description=center_web 中心侧 Web（Flask，只读；总览/报警事件/复检工单）
+# 只依赖 ClickHouse。★不要反向依赖 consumer★：Web 挂了不能影响入库，
+# 入库停了 Web 也应照常显示"数据时刻"停滞 —— 这正是要看见的故障现象。
+After=network-online.target clickhouse-server.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=@SRC@
+# ★凭据走环境，不入库★ center_web 是**只读**账号：仅 GRANT SELECT ON center.*，
+# 无 INSERT / 无 DDL（已实测：INSERT 与 DROP 均被 Code 497 拒绝）。
+# 中心侧不写回任何东西，工单闭环在边缘 —— 见 center_web/README.md。
+# ★凭据不进仓库★ 用户名/口令由 /etc/dga/center.env 提供（chmod 600，不受版本控制）。
+# 前导 `-` = 文件不存在也不算失败：边缘机根本不需要这两个中心服务。
+# ★一服务一文件，绝不合并★ consumer 是可写账号、center_web 是只读账号，
+# 合成一个文件里两组同名变量，systemd 只留最后一组 —— 两个服务会
+# 拿到"张冠李戴"的用户名+口令，表现是 403/Authentication failed。
+EnvironmentFile=-/etc/dga/center-web.env
+Environment=CLICKHOUSE_URL=http://localhost:8123
+Environment=CLICKHOUSE_DB=center
+Environment=CENTER_WEB_PORT=15690
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m center_web.app
+# Web 是无状态只读进程，崩了就重启；不像采集器那样有数据完整性顾虑
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

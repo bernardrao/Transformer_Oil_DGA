@@ -1,0 +1,220 @@
+{
+  "_doc": [
+    "《变压器油中溶解气体在线监测装置气体阈值与告警参考手册》v2 —— ★二手汇编，不是标准原文★",
+    "",
+    "★与本目录其它文件的区别★",
+    "dlt722-2014.json / dlt596-1996.json 是**标准原文**，我对着 PDF 逐格抄的。",
+    "本文件是一份**参考手册**：它自称依据 DL/T 1498.2-2025、DL/T 722-2014、",
+    "GB/T 7595-2017、DL/T 572-2021，但手册本身不是标准，其中 DL/T 1498.2-2025",
+    "的原文我没有见过。所以 kind=handbook、verified=false，与原文分开放。",
+    "",
+    "★它和 DL/T 722-2014 原文有出入的地方★（不是错，是层级切分不同）：",
+    "  722 表3 说 220kV及以下 乙炔注意值 = 5（一个数）；",
+    "  手册把它切成 注意值1=1 / 注意值2=2 / 告警=3 / 停运=5。",
+    "  也就是说手册的**停运值**对上了 722 的注意值，前三级是手册自己细分的。",
+    "  方向是收紧，与本项目「宁可误报不可漏报」同向。",
+    "",
+    "★手册是四级制，本系统原为三级★ 注意值1/注意值2/告警值/停运值。",
+    "手册第九节明确要求「告警遥信区分…不要全部合并同一个遥信」，所以不能靠合并",
+    "糊过去，见 ALERT_CODES.md 的位扩展说明。",
+    "",
+    "原件（Markdown）存在 raw/ 下，随时可对照。"
+  ],
+  "kind": "handbook",
+  "title": "变压器油中溶解气体在线监测装置气体阈值与告警参考手册",
+  "revision": "v2（增加试验观察期）",
+  "claims_basis": ["DL/T 1498.2-2025", "DL/T 722-2014", "GB/T 7595-2017", "DL/T 572-2021"],
+  "verified": false,
+  "verified_note": "★DL/T 1498.2-2025 原文未见★ 本文件按用户提供的手册逐格抄录，2026-08-07",
+  "raw": "raw/dga-threshold-handbook-v2.md",
+
+  "levels": {
+    "_doc": "四级，由低到高。本系统的 level 1..4，0 是正常。",
+    "1": { "key": "notice1", "label": "注意值1", "alias": "一级预警" },
+    "2": { "key": "notice2", "label": "注意值2", "alias": "二级预警" },
+    "3": { "key": "alarm",   "label": "告警值",  "alias": "三级告警" },
+    "4": { "key": "trip",    "label": "停运值",  "alias": "紧急告警" }
+  },
+
+  "op_states": {
+    "_doc": [
+      "★手册带来的重要修正：设备状态是三个，不是两个★",
+      "  acceptance  投运前/交接试验 —— 这是 DL/T 722 表2 管的，最严，在**投运之前**",
+      "  trial       试验观察期     —— 投运**之后**头 4 周，反而放宽（新绝缘本体脱气）",
+      "  in_service  正常运行期     —— 基准",
+      "把 trial 当成 acceptance 的延续是错的：一个在投运前且最严，一个在投运后且放宽。"
+    ],
+    "acceptance": "投运前 / 交接试验（DL/T 722 表2、DL/T 596「投入运行前的油」）",
+    "trial": "试验观察期（新投/大修/吊罩/大量补新油后）",
+    "in_service": "正常运行期"
+  },
+
+  "concentration": {
+    "_doc": [
+      "第二节「分电压等级完整阈值总表」。单位：气体 μL/L，微水 mg/kg，RS 为 %。",
+      "★方向一律 >=★ 手册写的是「≥0.5」「≥150」这种，达到即触发。",
+      "  唯一例外是 CO 的停运值写「＞1200」等，本文件仍按 >= 记，差别在边界点，",
+      "  方向是更早报的那一侧。",
+      "★'—' 表示手册在该级没有给值★（氢气/总烃的告警值一栏），记为 null，",
+      "  不是 0，也不许拿相邻级去填。",
+      "bands 按 max_kv 升序，null = 无上限。"
+    ],
+    "op": ">=",
+    "bands": [
+      { "max_kv": 220,  "label": "220kV 及以下（110kV、35kV）" },
+      { "max_kv": 750,  "label": "330kV~750kV" },
+      { "max_kv": null, "label": "特高压（1000kV、±800kV 换流变/电抗器）" }
+    ],
+    "points": {
+      "c2h2": { "label": "乙炔", "unit": "μL/L",
+                "by_band": [ { "max_kv": 220,  "notice1": 1,   "notice2": 2,   "alarm": 3,    "trip": 5 },
+                             { "max_kv": 750,  "notice1": 0.5, "notice2": 1.0, "alarm": 2,    "trip": 5 },
+                             { "max_kv": null, "notice1": 0.5, "notice2": 1.0, "alarm": 3,    "trip": 5 } ] },
+      "h2":   { "label": "氢气", "unit": "μL/L",
+                "by_band": [ { "max_kv": 220,  "notice1": 150, "notice2": 300, "alarm": null, "trip": 700 },
+                             { "max_kv": 750,  "notice1": 100, "notice2": 200, "alarm": null, "trip": 600 },
+                             { "max_kv": null, "notice1": 75,  "notice2": 150, "alarm": null, "trip": 450 } ] },
+      "total_hc": { "label": "总烃", "unit": "μL/L",
+                "by_band": [ { "max_kv": 220,  "notice1": 150, "notice2": 300, "alarm": null, "trip": 700 },
+                             { "max_kv": 750,  "notice1": 100, "notice2": 200, "alarm": null, "trip": 600 },
+                             { "max_kv": null, "notice1": 75,  "notice2": 150, "alarm": null, "trip": 450 } ] },
+      "co":   { "label": "一氧化碳", "unit": "μL/L",
+                "by_band": [ { "max_kv": 220,  "notice1": 500, "notice2": 800, "alarm": 1200, "trip": 1600 },
+                             { "max_kv": 750,  "notice1": 400, "notice2": 700, "alarm": 1000, "trip": 1400 },
+                             { "max_kv": null, "notice1": 300, "notice2": 600, "alarm": 900,  "trip": 1200 } ] },
+      "co2":  { "label": "二氧化碳", "unit": "μL/L", "by_band": null,
+                "_note": "★手册明写「CO₂无硬性浓度阈值」★ 配合 CO/CO₂ 比值分析。我们 alert_limits 里 CO2 的 2500/4000/10000 来自 IEEE，不是本手册也不是国标。" },
+      "micro_water": { "label": "油中微水", "unit": "mg/kg",
+                "_note": "★220kV 及以下这一档手册又细分了 220kV 与 110/35kV 两组★，所以档界比气体多一层。",
+                "by_band": [ { "max_kv": 110,  "notice1": 30, "notice2": 35, "alarm": 40, "trip": 50 },
+                             { "max_kv": 220,  "notice1": 22, "notice2": 25, "alarm": 30, "trip": 40 },
+                             { "max_kv": 750,  "notice1": 15, "notice2": 20, "alarm": 25, "trip": 35 },
+                             { "max_kv": null, "notice1": 12, "notice2": 15, "alarm": 20, "trip": 30 } ] },
+      "rel_saturation": { "label": "相对水饱和度 RS", "unit": "%",
+                "_note": "★本系统当前不采这个量★（2026-08-07 决定暂不做）。数值照抄，接入时直接用。",
+                "by_band": [ { "max_kv": 110,  "notice1": 40, "notice2": 45, "alarm": 55, "trip": 65 },
+                             { "max_kv": 220,  "notice1": 35, "notice2": 40, "alarm": 50, "trip": 60 },
+                             { "max_kv": 750,  "notice1": 30, "notice2": 35, "alarm": 45, "trip": 55 },
+                             { "max_kv": null, "notice1": 25, "notice2": 30, "alarm": 40, "trip": 50 } ] }
+    }
+  },
+
+  "co_over_co2": {
+    "_doc": [
+      "手册：「CO/CO₂比值＞0.25 警惕固体绝缘过热损伤；＜0.03 多为正常老化」。",
+      "★与 DL/T 722-2014 10.2.3.1 口径不同★ 722 说的是倒数 CO₂/CO：<3 涉及固体绝缘、",
+      ">7 正常老化，换算成 CO/CO₂ 就是 >0.333 与 <0.143。",
+      "手册的 0.25 比 722 的 0.333 更早报（同向、更严）；但手册的 0.03 远严于 722 的",
+      "0.143，两者对「正常老化」的划线差了近 5 倍。★这一条尚未采纳，待定★"
+    ],
+    "unit": "CO/CO2",
+    "concern_above": 0.25,
+    "normal_aging_below": 0.03
+  },
+
+  "gas_rate_weekly": {
+    "_doc": [
+      "第二节末「产气速率（周增量）」。★单位是 μL/L·周，不是本项目原有的 ppm/天★",
+      "手册只给了注意值1/注意值2 两级，告警/停运只对乙炔给了数。",
+      "★乙炔那一行还带一个 2 小时短时增量判据（≥1.5）★ —— 与周窗是两个不同的窗口。"
+    ],
+    "unit": "μL/L·周",
+    "op": ">=",
+    "points": {
+      "c2h2":     { "label": "乙炔",   "notice1": 0.3, "notice2": 0.6, "alarm": 1.2, "trip": 2,
+                    "_note": "「从无到有即触发」注意值2；停运另有「2h 增量≥1.5」一条" },
+      "h2":       { "label": "氢气",   "notice1": 10,  "notice2": 20,  "alarm": null, "trip": null },
+      "total_hc": { "label": "总烃",   "notice1": 5,   "notice2": 10,  "alarm": null, "trip": null },
+      "co":       { "label": "一氧化碳","notice1": 80,  "notice2": 160, "alarm": null, "trip": null }
+    },
+    "short_term": {
+      "_doc": "手册第五节：告警级起开 15~30min 短周期采集，重点看 2 小时短时增量。",
+      "window_hours": 2,
+      "points": { "c2h2": { "trip": 1.5 } }
+    }
+  },
+
+  "gas_rate_relative_weekly": {
+    "_doc": [
+      "「总烃相对速率 ＜10%/周 / ≥10% / ≥20%」。",
+      "★与 DL/T 722-2014 9.3.2 的 10%/**月** 差 4.3 倍★ ——",
+      "2026-08-07 用户定：本项目采手册口径（10%/周），删掉月窗那条。"
+    ],
+    "unit": "%/周",
+    "op": ">=",
+    "points": { "total_hc": { "label": "总烃", "notice1": 10, "notice2": 20 } }
+  },
+
+  "oil_temp": {
+    "_doc": [
+      "第三节「顶层油温判别标准（DL/T 572-2021）」。",
+      "★按冷却方式分档，与电压等级无关★ —— 需要铭牌新增 cooling_mode 字段。",
+      "手册这一行的级别名与气体表不完全对齐：给的是 预警(注意)/告警/跳闸参考 三档，",
+      "本文件按 notice1（进入预警区间的下沿）/alarm/trip 记，notice2 无值。"
+    ],
+    "unit": "℃",
+    "op": ">=",
+    "by_cooling_mode": {
+      "ONAN": { "label": "油浸自冷/风冷", "normal_max": 80, "notice1": 80, "notice2": null, "alarm": 85, "trip": 95,
+                "_note": "不宜长期 85℃ 以上运行，加速绝缘老化" },
+      "ONAF": { "label": "强迫油循环",   "normal_max": 70, "notice1": 70, "notice2": null, "alarm": 75, "trip": 85 },
+      "ODAF": { "label": "强迫油循环导向","normal_max": 70, "notice1": 70, "notice2": null, "alarm": 75, "trip": 85 }
+    },
+    "winding_hotspot_note": "绕组热点一般比顶层油高 10~15℃；热点每升高 6℃ 绝缘老化速率约加倍（6 度法则）"
+  },
+
+  "trial_period": {
+    "_doc": [
+      "第十一节「试验观察期（新投/大修后）与正常运行期判别差异」。",
+      "★这是 v2 相对 v1 新增的整节★",
+      "",
+      "★注意它与「投运前/交接试验」不是一回事★",
+      "  交接试验在**投运之前**，值最严（DL/T 722 表2：乙炔<0.1、总烃<20）；",
+      "  试验观察期在**投运之后**头四周，浓度绝对值反而**放宽**（新绝缘本体脱气）。",
+      "  把两者当成同一个状态会让新投设备被最严的交接值判，天天报。"
+    ],
+    "duration_days": {
+      "default": 28,
+      "uhv_or_converter": 42,
+      "oil_filtering_only": [7, 14],
+      "manual_extension_max": 14,
+      "_note": "「仅滤油不吊罩观察期 7~14 天」；「若产气仍快速上涨，可人工最多延长观察期 14 天」"
+    },
+    "concentration_multiplier": {
+      "_doc": "★只放宽浓度绝对值，速率判据一律不变★",
+      "h2": 1.5, "total_hc": 1.5, "co": 1.5, "micro_water": 1.3,
+      "c2h2": null, "rel_saturation": null
+    },
+    "not_relaxed": {
+      "_doc": [
+        "★三条硬性不放宽★",
+        "  1. 乙炔：不放宽，且「检出＞0.2μL/L 直接升级关注」→ 直接上送二级预警",
+        "  2. 相对饱和度 RS%：阈值完全不放宽",
+        "  3. ★停运值：无论是否处于试验观察期，一旦达到直接执行停运处置，不豁免★",
+        "  另：周增量与 2h 短时增量判据完全沿用正常运行期"
+      ],
+      "points": ["c2h2", "rel_saturation"],
+      "levels": ["trip"],
+      "rate_criteria": true,
+      "c2h2_escalate_above": 0.2,
+      "c2h2_escalate_to": "notice2"
+    },
+    "alarm_text_suffix": "【试验观察期越限，以趋势增量为主】"
+  },
+
+  "device_fault": {
+    "_doc": [
+      "第六节「在线监测装置自身故障告警（硬件类）」。",
+      "★手册的硬性要求：硬件告警时，气体、微水、油温衍生判据全部无效★",
+      "本系统目前只有逐点的 quality_mask，没有「装置整体故障 → 所有衍生判据失效」",
+      "这一层闸门。记在这里，实现见 TODO。"
+    ],
+    "categories": [
+      "油路异常：进油超时、回油异常、油流量不足 → 全部 DGA、微水数据无效",
+      "脱气单元故障；载气压力低/耗尽；色谱基线漂移；传感器超量程",
+      "微水传感器故障：读数跳变、RS% 计算异常、温度补偿失效 → 微水数据不可采信",
+      "油温 PT100 故障：油温读数失真 → 微水-饱和度全部判断错误",
+      "通讯中断、时钟异常、存储异常"
+    ]
+  }
+}

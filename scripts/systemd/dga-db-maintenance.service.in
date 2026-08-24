@@ -1,0 +1,11 @@
+[Unit]
+Description=DGA stack.db 维护（integrity_check + VACUUM INTO 快照轮转）
+After=industrial-collector.service
+
+[Service]
+Type=oneshot
+User=root
+# 默认路径写在脚本里；如需覆盖可在此加 Environment=DGA_DB=... / DGA_BACKUP_KEEP=...
+ExecStart=/usr/bin/python3 @SRC@/edge_collector/scripts/db_maintenance.py
+Nice=10
+IOSchedulingClass=idle

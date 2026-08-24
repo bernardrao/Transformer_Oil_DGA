@@ -1,0 +1,126 @@
+    <!-- 油中气体 DGA 监测（HMI 风格，参考现场装置面板） -->
+    <!-- DGA 页已迁到 Alpine：x-data 作根、:class 加/去 frozen（保留 showPage 加的 active）-->
+    <div id="page-dga" class="page active" x-data :class="{ frozen: $store.dga.isFrozen }">
+      <div class="page-body">
+        <div class="hmi">
+
+          <div class="hmi-bar">
+            <label>变压器</label>
+            <select id="dga-dsel" x-model="$store.dga.dev" @change="refreshVerdict()">
+              <template x-for="id in $store.dga.ids" :key="id">
+                <option :value="id" x-text="dgaLabel(id)"></option>
+              </template>
+            </select>
+            <!-- ★modifier-only★ 静态 class="verdict"，:class 只加 none/normal/review -->
+            <span id="dga-verdict" class="verdict" :class="$store.dga.verdict.mod"
+                  x-text="$store.dga.verdict.text">诊断结论：未接入</span>
+            <span class="spacer"></span>
+            <span class="nameplate" id="dga-nameplate" x-text="$store.dga.nameplate">—</span>
+          </div>
+
+          <div class="hmi-title">
+            <span class="deco">|||</span>
+            <h2>变压器油中溶解气体在线监测</h2>
+            <span class="deco">|||</span>
+            <div class="sys-menu">
+              <button class="hist-btn" onclick="showPage('stats',null)">▦ 系统信息</button>
+            </div>
+          </div>
+
+          <div class="hmi-grid">
+            <!-- 左：运行控制 -->
+            <div class="hmi-panel">
+              <h3>运行控制</h3>
+              <div class="pb">
+                <div class="hmi-radio on"><span class="dotm"></span>现场运行</div>
+                <div class="hmi-radio"><span class="dotm"></span>网口调试</div>
+                <div class="hmi-radio"><span class="dotm"></span>气体标定</div>
+                <div class="hmi-state">
+                  <span class="lbl">状态</span>
+                  <span class="val" id="dga-state" x-text="$store.dga.state">—</span>
+                </div>
+                <!-- 本页两个按钮只管**这一台的画面定格**，纯前端，不下发任何控制指令。
+                     不要改回 ctrl('stop')：那是停整个采集进程，不是停这一台的显示。 -->
+                <!-- 运行中(未定格)禁用「开始」；已定格禁用「停止」-->
+                <button class="hmi-btn start" onclick="dgaResume()"
+                        :disabled="!$store.dga.isFrozen">▶ 开始更新 </button>
+                <button class="hmi-btn stop" onclick="dgaFreeze()"
+                        :disabled="$store.dga.isFrozen">‖ 停止更新 </button>
+              </div>
+            </div>
+
+            <!-- 中：实时数据 -->
+            <div class="hmi-panel">
+              <h3>常规模式实时数据</h3>
+              <div class="pb">
+                <!-- 气体两列：无设备→左列显示"无DGA设备"、右列空（照搬原 renderDGA 空态）；
+                     有设备→x-for 规格表，class/值/提示由 dga* 纯函数给（召回安全逻辑原样）。
+                     无数据/质量非GOOD→sevna+—，绝不 sev0(绿)、绝不 0。 -->
+                <div class="gas-cols">
+                  <div id="dga-left">
+                    <template x-if="$store.dga.ids.length === 0">
+                      <div class="gas-row"><span class="gl">无DGA设备</span></div>
+                    </template>
+                    <template x-for="spec in ($store.dga.ids.length ? $store.dga.left : [])" :key="spec.n">
+                      <div class="gas-row clickable" :class="dgaRowCls(spec, $store.dga.pm)" :title="dgaRowTip(spec, $store.dga.pm) + '｜点击看趋势'"
+                           @click="openTrend($store.dga.curDev, spec.n, spec.t)">
+                        <span class="gl" x-text="spec.t"></span>
+                        <span class="gv" x-text="dgaRowVal(spec, $store.dga.pm)"></span>
+                        <span class="gu" x-text="spec.u"></span>
+                      </div>
+                    </template>
+                  </div>
+                  <div id="dga-right">
+                    <template x-for="spec in ($store.dga.ids.length ? $store.dga.right : [])" :key="spec.n">
+                      <div class="gas-row clickable" :class="dgaRowCls(spec, $store.dga.pm)" :title="dgaRowTip(spec, $store.dga.pm) + '｜点击看趋势'"
+                           @click="openTrend($store.dga.curDev, spec.n, spec.t)">
+                        <span class="gl" x-text="spec.t"></span>
+                        <span class="gv" x-text="dgaRowVal(spec, $store.dga.pm)"></span>
+                        <span class="gu" x-text="spec.u"></span>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+                <div class="hmi-clock" id="dga-clock" x-text="$store.dga.clock">------- --:--:--</div>
+              </div>
+            </div>
+
+            <!-- 右：告警 -->
+            <div class="hmi-panel">
+              <h3>告警</h3>
+              <!-- 无设备→单行"无数据"；有设备→逐条规则。lv<0(无数据/质量非GOOD)→na(灰)，绝不 lv0(绿) -->
+              <div class="pb" id="dga-alarms">
+                <template x-if="$store.dga.ids.length === 0">
+                  <div class="alm-row na"><span class="alm-led"></span>无数据</div>
+                </template>
+                <template x-for="r in ($store.dga.ids.length ? $store.dga.rules : [])" :key="r.n">
+                  <div class="alm-row" :class="dgaAlmCls(r, $store.dga.pm)" :title="dgaAlmTip(r, $store.dga.pm)">
+                    <span class="alm-led"></span>
+                    <span x-text="r.t"></span>
+                    <template x-if="dgaAlmTag(r, $store.dga.pm)">
+                      <span class="alm-tag" x-text="dgaAlmTag(r, $store.dga.pm)"></span>
+                    </template>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+
+          <!-- ★阈值来源要看得见★（2026-08-14）退回编译期的全网梯子时，
+               对高电压等级的机器方向是**放宽** —— 默默退回就是漏报。 -->
+          <div class="hmi-note lim-src" x-show="!$store.dga.limitsLive"
+               data-testid="limits-fallback">
+            ⚠ 当前用的是<b>编译期的全网阈值</b>，不是本台按铭牌电压分档的那一份
+            （采集器快照里没有这台的 alert_limits —— 采集器没在跑，或固件较旧）。
+            <b>对高电压等级的机器，全网值方向是放宽的</b>，判级可能偏松。
+          </div>
+
+          <div class="hmi-note">
+            <b>黄框</b>为参与 IEC 60599 三比值诊断的 5 种特征气体 + 油温；<b>红框</b>表示该点质量非 GOOD（数据不可信，不参与诊断）。
+            右侧告警灯为<b>装置级阈值越限提示</b>（阈值为占位值，须按现场标定），
+            <b>不等于</b>系统诊断结论——权威的「正常/复检」判定由诊断流水线给出，见顶部「诊断结论」。
+          </div>
+
+        </div>
+      </div>
+    </div>

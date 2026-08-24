@@ -1,0 +1,21 @@
+[Unit]
+Description=DGA 气体增长速率判据（每日零时基线留存 + 日窗/月窗/相对月窗/绝对产气比对）
+# 采集器要先写出 readings 才有东西可留存；连不上也不致命（下一轮再来）。
+After=network-online.target industrial-collector.service
+Wants=industrial-collector.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=@SRC@
+Environment=PYTHONUNBUFFERED=1
+# ★阈值只有 stack.json 一个来源★ 这里传的是**运行目录**那份（现场改的就是它），
+# 不是源码树那份。读不到 rate_limits 时任务会明说"未配置"并退出，不静默降级。
+ExecStart=/usr/bin/python3 -m edge_diagnose.pipeline.rate_baseline \
+  --db @RUN@/stack.db \
+  --config @RUN@/stack.json
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

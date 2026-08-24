@@ -1,0 +1,14 @@
+[Unit]
+Description=每 6 小时触发一次 DGA 速率判据（含每日零时基线留存）
+
+[Timer]
+# ★为什么不是一天一次★ 留存本身一天一次就够（存的是"前日零时"那条，
+# 重复执行是幂等的）；但**比对**跑得越勤，>30ppm/天 这条判据发现得越早。
+# min_days_daily=0.5 保证了中午之前那几轮会因"时间差太小"而不判，不会假告警。
+# 重复命中不会刷屏：open_review 复用同一张仍处于 OPEN 的复检单。
+OnCalendar=*-*-* 00/6:20:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

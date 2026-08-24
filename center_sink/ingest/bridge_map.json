@@ -1,0 +1,30 @@
+{
+  "_comment_1": "采集桥接层配置：把 industrial_collector 的 device_id 映射到 站点+变压器。",
+  "_comment_2": "devices 里的键必须与 industrial_collector/config/transformer_dga.json 中的 device id 完全一致。",
+  "_comment_3": "启动：python3 -m pipeline.collector_bridge --config pipeline/bridge_map.json （需 pip install paho-mqtt）",
+  "mqtt": {
+    "broker": "192.168.1.100",
+    "port": 1883,
+    "topic_prefix": "substation/st01",
+    "username": "",
+    "password": ""
+  },
+  "db_path": "/var/lib/transformer/dga.db",
+  "devices": {
+    "dga_tx1": {
+      "station_id": "ST-01",
+      "transformer_id": "T1"
+    },
+    "dga_tx2": {
+      "station_id": "ST-01",
+      "transformer_id": "T2"
+    },
+    "dga_tx3": {
+      "station_id": "ST-01",
+      "transformer_id": "T3"
+    }
+  },
+  "_comment_4": "company_id 区分不同项目/演示数据集；顶层为默认值，设备条目可单独覆盖。",
+  "company_id": "DEMO-A",
+  "_comment_5": "db_path 与 industrial_collector/config/transformer_dga.json 的 cache.db_path 指向同一个文件即为共用。也可用环境变量 TRANSFORMER_DGA_DB 覆盖。必须绝对路径。"
+}

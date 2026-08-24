@@ -1,0 +1,28 @@
+[Unit]
+Description=边缘 Web 管理界面（独立进程，:15680）
+# ★依赖方向：Web 依赖采集器，绝不反过来★
+# 用 After= 而不是 Requires=：采集器没起来时 Web 照常提供服务，界面如实显示
+# "采集器未运行"；若用 Requires=，Web 反而会被采集器的状态拖着走。
+# industrial-collector.service 里不得出现任何指向本 unit 的 After/Requires/Wants ——
+# 那会把"消除故障链"变成"新增故障链"，拆进程的意义就反过来了。
+After=network.target industrial-collector.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=@RUN@
+# 与采集器读同一份 stack.json（web.* 段由本进程用，runtime.* 段两边必须一致）
+ExecStart=@BUILD@/edge_web/edge_web_server --config stack.json
+# on-failure 而非 always：web.enabled=false 时本进程会正常退出(exit 0)，
+# always 会把它变成 3 秒一次的无限重启循环。崩溃(含 SIGKILL)仍算 failure，自愈不受影响。
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=edge_web
+
+[Install]
+WantedBy=multi-user.target

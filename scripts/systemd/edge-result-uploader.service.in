@@ -1,0 +1,24 @@
+[Unit]
+Description=边缘诊断结论上送（diagnosis / review_event → MQTT → 中心）
+After=network-online.target center-sink-broker.service industrial-collector.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=@SRC@
+Environment=PYTHONUNBUFFERED=1
+# ★只读 diagnosis/review_event，只写 upload_cursor★——不碰诊断逻辑、不碰 C++ 的表。
+# 与 snapshot_runner 共用同一个 SQLite（WAL + busy_timeout，写入方按表分离）。
+ExecStart=/usr/bin/python3 -m edge_diagnose.pipeline.result_uploader \
+    --db @RUN@/stack.db \
+    --broker 127.0.0.1 --port 15631 \
+    --prefix substation/st01 --interval 30
+# 崩溃自愈。游标只在整块 PUBACK 确认后推进，重启后从断点续传，不重不漏。
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

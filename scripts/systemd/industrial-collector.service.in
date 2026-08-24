@@ -1,0 +1,24 @@
+[Unit]
+Description=Industrial Collector (transformer DGA edge collector)
+# ★P3·D 后本进程不再监听任何 HTTP 端口★ —— Web 由 edge-web.service 独立进程提供。
+# 这里绝不能加任何指向 edge-web 的 After/Requires/Wants：采集不得依赖展示。
+After=network.target
+# 崩溃永远重试，不让 systemd 因频繁重启而放弃（对齐「漏报清零」：采集绝不能停摆）
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=@RUN@
+ExecStart=@BUILD@/industrial_collector stack.json
+Restart=always
+RestartSec=3
+# 进程 SIGTERM 处理器会置 running=false 并 flush，属优雅停止
+KillSignal=SIGTERM
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=industrial_collector
+
+[Install]
+WantedBy=multi-user.target

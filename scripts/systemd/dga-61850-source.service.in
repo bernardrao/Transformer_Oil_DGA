@@ -1,0 +1,19 @@
+[Unit]
+Description=DGA IEC61850 模拟数据源 :15638（三台变压器 × 16 个量）
+# ★链条的第一环★：它不起，采集器就没有数据可采，而采集器本身照常运行、
+# 界面显示"通道断链"——这正是要看见的现象，所以不要反向依赖。
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=@RUN@
+ExecStart=@BUILD@/dga_61850_server 15638
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

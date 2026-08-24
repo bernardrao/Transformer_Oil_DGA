@@ -1,0 +1,25 @@
+[Unit]
+Description=adv_edge_web 边缘"高级版"Web（Flask，只读边缘 SQLite；参照现场监测屏的 8 页）
+# ★不要依赖采集器★：本进程只读 stack.db，采集停了页面要如实显示
+# "数据时刻停滞"，而不是跟着一起起不来 —— 那正是要看见的故障现象。
+# 反过来，页面挂了也绝不能影响采集与北向（依赖方向铁律，见 edge_web/README.md）。
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=@SRC@
+Environment=ADV_EDGE_PORT=15681
+Environment=ADV_EDGE_DB=@RUN@/stack.db
+Environment=ADV_EDGE_CONFIG=@RUN@/stack.json
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m adv_edge_web.app
+# 无状态只读进程，崩了就重启
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

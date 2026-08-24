@@ -1,0 +1,39 @@
+    <!-- ═══ 系统日志页（HMI 风格）═══ -->
+    <div id="page-logs" class="page">
+      <div class="hmi">
+
+        <div class="hmi-title">
+          <span class="deco">|||</span>
+          <h2>系统日志</h2>
+          <span class="deco">|||</span>
+          <div class="sys-menu">
+            <button class="hist-btn" onclick="showPage('dga',null)">⌂ 主页</button>
+            <button class="hist-btn" onclick="showPage('logs',null)">≡ 日志</button>
+            <button class="hist-btn" onclick="showPage('stats',null)">▦ 信息</button>
+            <button class="hist-btn" onclick="showPage('config',null)">⚙ 配置</button>            
+          </div>
+        </div>
+
+        <div class="hmi-panel">
+          <div class="hmi-phead">
+            <h3>运行日志</h3>
+            <label class="log-auto"><input type="checkbox" id="lauto" checked> 自动滚动</label>
+          </div>
+          <div class="pb pb-flush">
+            <!-- 日志表 = Alpine 响应式；x-text 自动转义（不再手工 escape）。
+                 x-effect 跟随 logs 变化，勾选"自动滚动"时滚到底（$nextTick 等 DOM 更新后） -->
+            <div class="log-box" id="lc" x-data
+                 x-effect="$store.rt.logs.length; $nextTick(() => { if (document.getElementById('lauto')?.checked) $el.scrollTop = $el.scrollHeight; })">
+              <template x-for="(e, i) in $store.rt.logs" :key="i">
+                <div class="ll">
+                  <span class="lt" x-text="e.ts"></span>
+                  <span class="llv" :class="e.level || 'INFO'" x-text="e.level || 'INFO'"></span>
+                  <span class="lm" x-text="e.msg"></span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>

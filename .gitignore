@@ -1,0 +1,86 @@
+# ── 依赖与缓存 ──────────────────────────────────────────────────────────────
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.codegraph/
+.claude/settings.local.json
+
+# 前端构建产物（源在 src/，产物由 npm run build 生成）
+# ★别把 dist/ 提上去★ 一旦提了，构建失败时测试会对着仓库里的旧包跑而全绿
+# —— 与 edge_web「要指向工作树、不是运行中的二进制」是同一族陷阱。
+adv_edge_web/frontend/dist/
+center_web/frontend/dist/
+
+# ── 编译产物 ────────────────────────────────────────────────────────────────
+# 本树是**源码树**，产物全在 $IC_OUT（默认 /projects/91_transformer_algorithm）之下。
+# 见 BUILD_AND_RUN.md:38「★不含任何編譯產物★」。
+build/
+*.o
+*.a
+*.so
+*.so.*
+*.db
+*.db-wal
+*.db-shm
+
+# ── third_party：源码跟着代码走，产物一律不进 ───────────────────────────────
+# ★这份清单对齐 scripts/install.sh 的 _VENDOR_EXCLUDE★（build / install / *.o /
+# *.a / *.so*）。vendor_pack 打的包和 git 里的内容必须是同一个「什么随代码走」的
+# 定义 —— 各写一份就会漂移，而漂移的表现是「打包能编、clone 下来编不了」。
+third_party/build/
+third_party/install/
+
+# openssl 曾在源码树里**就地编译过**（2026-07-20），留下 775 个产物。
+# ★这些是 x86-64 且本机专属的★：生成的汇编、configdata.pm、opensslconf.h 都钉死
+# 了本机的架构与路径。提上去之后，别的机器 clone 下来，bootstrap 的「文件在就跳过」
+# 判据会认为它们已经就绪而不再重新生成 —— 在 ARM 机上就是拿 x86 汇编去编，
+# 且不会有任何一句报错说「这是别人机器的配置」。
+# 离线编译不受影响：重新生成只要 perl（apt 清单里有），不走网络。
+third_party/openssl-src/Makefile
+third_party/openssl-src/configdata.pm
+third_party/openssl-src/*.pc
+third_party/openssl-src/**/*.d
+third_party/openssl-src/**/*.s
+third_party/openssl-src/apps/openssl
+third_party/openssl-src/apps/progs.h
+third_party/openssl-src/apps/CA.pl
+third_party/openssl-src/apps/tsget.pl
+third_party/openssl-src/crypto/buildinf.h
+third_party/openssl-src/include/openssl/opensslconf.h
+third_party/openssl-src/include/crypto/bn_conf.h
+third_party/openssl-src/include/crypto/dso_conf.h
+third_party/openssl-src/tools/c_rehash
+third_party/openssl-src/util/shlib_wrap.sh
+# libmodbus 的 autoreconf 缓存（configure / Makefile.in 是可移植的，留着，
+# 这样 clone 下来不必先装 automake 才能编）
+third_party/libmodbus-src/autom4te.cache/
+
+# ── 凭据：一个字节都不许进仓库 ──────────────────────────────────────────────
+# ★真凭据在 /etc/dga/*.env，一服务一文件、chmod 600、永不合并★
+# （systemd 的 EnvironmentFile 后写的同名变量会覆盖先写的，合并即越权）。
+*.env
+!*.env.example
+*.pem
+*.key
+# ★third_party 是上游原样树，一个文件都不许少★
+# 里面的 .pem/.key 是 openssl / paho / libiec61850 自带的 TLS 测试夹具 ——
+# 公开的、上游发布的，不是我们的凭据。把它们排掉等于推出去一棵"目录在、
+# 内容缺一块"的上游树，而 vendor_check 只查 12 个哨兵文件，正好查不出这种缺法
+# （见 install.sh:_VENDOR_SENTINELS 那段注释：缺一块的表现是编到一半报一句
+#  看着像"少装了 perl 模块"的错）。
+!third_party/**/*.pem
+!third_party/**/*.key
+
+# ── 现场资料 ────────────────────────────────────────────────────────────────
+# ★现场设备实拍不进公开仓库★ 界面参照价值已经落进 adv_edge_web/README.md 的
+# 文字描述里，照片本身是别人家设备的实拍。
+doc/*.jpg
+doc/*.jpeg
+doc/*.png
+
+# ── 杂项 ────────────────────────────────────────────────────────────────────
+*.log
+*.tmp
+.DS_Store

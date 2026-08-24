@@ -1,0 +1,175 @@
+{
+  "_comment": "DGA 诊断可调参数。改这里不用动代码，也不用重编诊断可执行文件。",
+  "_warning": "★fault_rules / normal_band 直接影响漏报率★ 改后必须跑 edge_diagnose/tests 回归。",
+  "iec60599": {
+    "_comment": "IEC 60599 三比值查表。区间为 [下限, 上限]，null = 不限。顺序即匹配优先级。",
+    "fault_rules": [
+      {
+        "code": "PD",
+        "c2h2_c2h4": [
+          null,
+          null
+        ],
+        "ch4_h2": [
+          null,
+          0.1
+        ],
+        "c2h4_c2h6": [
+          null,
+          0.2
+        ]
+      },
+      {
+        "code": "D1",
+        "c2h2_c2h4": [
+          1,
+          null
+        ],
+        "ch4_h2": [
+          0.1,
+          0.5
+        ],
+        "c2h4_c2h6": [
+          1,
+          null
+        ]
+      },
+      {
+        "code": "D2",
+        "c2h2_c2h4": [
+          0.6,
+          2.5
+        ],
+        "ch4_h2": [
+          0.1,
+          1
+        ],
+        "c2h4_c2h6": [
+          2,
+          null
+        ]
+      },
+      {
+        "code": "T1",
+        "c2h2_c2h4": [
+          null,
+          null
+        ],
+        "ch4_h2": [
+          1,
+          null
+        ],
+        "c2h4_c2h6": [
+          null,
+          1
+        ]
+      },
+      {
+        "code": "T2",
+        "c2h2_c2h4": [
+          null,
+          0.1
+        ],
+        "ch4_h2": [
+          1,
+          null
+        ],
+        "c2h4_c2h6": [
+          1,
+          4
+        ]
+      },
+      {
+        "code": "T3",
+        "c2h2_c2h4": [
+          null,
+          0.1
+        ],
+        "ch4_h2": [
+          1,
+          null
+        ],
+        "c2h4_c2h6": [
+          4,
+          null
+        ]
+      }
+    ],
+    "fault_code_to_bpa": {
+      "N": {
+        "正常": 0.85,
+        "Θ": 0.15
+      },
+      "PD": {
+        "局部放电": 0.75,
+        "Θ": 0.25
+      },
+      "D1": {
+        "电弧放电": 0.55,
+        "局部放电": 0.15,
+        "Θ": 0.3
+      },
+      "D2": {
+        "电弧放电": 0.75,
+        "Θ": 0.25
+      },
+      "T1": {
+        "过热": 0.65,
+        "Θ": 0.35
+      },
+      "T2": {
+        "过热": 0.75,
+        "Θ": 0.25
+      },
+      "T3": {
+        "过热": 0.8,
+        "Θ": 0.2
+      },
+      "null": {
+        "正常": 0.5,
+        "Θ": 0.5
+      }
+    }
+  },
+  "recall_gate": {
+    "_comment": "召回优先快照闸门。★宁可误报、不可漏报★",
+    "normal_band": {
+      "H2": 100,
+      "CH4": 120,
+      "C2H6": 65,
+      "C2H4": 50,
+      "C2H2": 1
+    },
+    "c2h2_detect": 0.0,
+    "discharge_codes": [
+      "D1",
+      "D2",
+      "PD"
+    ],
+    "thermal_codes": [
+      "T1",
+      "T2",
+      "T3"
+    ]
+  },
+  "ds_evidence": {
+    "current_jump_threshold": {
+      "low": 1.5,
+      "high": 3.0
+    },
+    "temp_trend_threshold": {
+      "low": 0.2,
+      "high": 0.5
+    },
+    "conflict_threshold": 0.85
+  },
+  "history": {
+    "_comment": "长周期趋势判别（规划迁往中心侧）",
+    "samples_per_day": 96,
+    "rate_window_days": 30,
+    "persist_days": 3,
+    "baseline_percentile": 10,
+    "oiltemp_rise_alarm_c_per_day": 0.05,
+    "temp_flat_c_per_day": 0.02
+  }
+}

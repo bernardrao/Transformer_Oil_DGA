@@ -1,0 +1,12 @@
+{
+  "name": "edge-web-test",
+  "version": "1.0.0",
+  "private": true,
+  "description": "边缘端 Web 前端启动顺序 / 召回安全 / HMI 结构回归测试（jsdom）",
+  "scripts": {
+    "test": "node boot_order_check.js"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  }
+}

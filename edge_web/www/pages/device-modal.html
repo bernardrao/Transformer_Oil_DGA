@@ -1,0 +1,117 @@
+<!-- ═══ 设备编辑 Modal ═══ -->
+<div class="modal-overlay" id="devModal" style="display:none">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-header">
+      <h4 id="devModalTitle">编辑设备</h4>
+      <button class="modal-close" onclick="devModalClose()">×</button>
+    </div>
+    <div class="modal-body">
+      <!-- 基础字段 -->
+      <div class="form-row">
+        <div class="form-group fg-4">
+          <label>设备 ID <span class="required">*</span></label>
+          <input class="form-control" id="dev-id" placeholder="唯一标识，如 modbus_plc1">
+        </div>
+        <div class="form-group fg-3">
+          <label>协议</label>
+          <select class="form-control" id="dev-protocol" onchange="devProtoChange()">
+            <option value="modbus">Modbus TCP</option>
+            <option value="iec104">IEC 60870-5-104</option>
+            <option value="iec61850">IEC 61850 MMS</option>
+            <option value="opcua">OPC UA</option>
+            <option value="dlt645">DL/T 645-2007</option>
+            <option value="dlt698">DL/T 698.45</option>
+          </select>
+        </div>
+        <div class="form-group fg-2">
+          <label>重连间隔(s)</label>
+          <input class="form-control" id="dev-reconnect" type="number" value="5">
+        </div>
+        <div class="form-group fg-2" style="align-self:flex-end;padding-bottom:4px">
+          <label><input type="checkbox" id="dev-enabled" checked> 启用</label>
+        </div>
+      </div>
+
+      <!-- 协议参数区（JS 切换显示） -->
+      <div id="proto-modbus" class="proto-section">
+        <div class="section-title">Modbus TCP 连接参数</div>
+        <div class="form-row">
+          <div class="form-group fg-4"><label>主机地址</label><input class="form-control" id="modbus-host" value="127.0.0.1"></div>
+          <div class="form-group fg-2"><label>端口</label><input class="form-control" id="modbus-port" type="number" value="502"></div>
+          <div class="form-group fg-2"><label>Unit ID</label><input class="form-control" id="modbus-unit_id" type="number" value="1"></div>
+          <div class="form-group fg-2"><label>超时(s)</label><input class="form-control" id="modbus-timeout" type="number" value="3"></div>
+          <div class="form-group fg-2"><label>轮询(s)</label><input class="form-control" id="modbus-poll_interval" type="number" step="0.1" value="1.0"></div>
+        </div>
+      </div>
+
+      <div id="proto-iec104" class="proto-section" style="display:none">
+        <div class="section-title">IEC 104 连接参数</div>
+        <div class="form-row">
+          <div class="form-group fg-4"><label>主机地址</label><input class="form-control" id="iec104-host" value="127.0.0.1"></div>
+          <div class="form-group fg-2"><label>端口</label><input class="form-control" id="iec104-port" type="number" value="2404"></div>
+          <div class="form-group fg-2"><label>公共地址</label><input class="form-control" id="iec104-common_address" type="number" value="1"></div>
+          <div class="form-group fg-2"><label>超时(s)</label><input class="form-control" id="iec104-timeout" type="number" value="10"></div>
+          <div class="form-group fg-2"><label>轮询(s)</label><input class="form-control" id="iec104-poll_interval" type="number" step="0.1" value="2.0"></div>
+        </div>
+      </div>
+
+      <div id="proto-iec61850" class="proto-section" style="display:none">
+        <div class="section-title">IEC 61850 MMS 连接参数</div>
+        <div class="form-row">
+          <div class="form-group fg-4"><label>主机地址</label><input class="form-control" id="iec61850-host" value="127.0.0.1"></div>
+          <div class="form-group fg-2"><label>端口</label><input class="form-control" id="iec61850-port" type="number" value="102"></div>
+          <div class="form-group fg-2"><label>超时(ms)</label><input class="form-control" id="iec61850-timeout_ms" type="number" value="5000"></div>
+          <div class="form-group fg-2"><label>轮询(s)</label><input class="form-control" id="iec61850-poll_interval" type="number" step="0.1" value="1.0"></div>
+          <div class="form-group fg-3"><label>认证密码</label><input class="form-control" id="iec61850-auth_password" type="password"></div>
+          <div class="form-group fg-2">
+            <label>使用报告</label>
+            <select class="form-control" id="iec61850-use_reports"><option value="false">否</option><option value="true">是</option></select>
+          </div>
+        </div>
+      </div>
+
+      <div id="proto-opcua" class="proto-section" style="display:none">
+        <div class="section-title">OPC UA 连接参数</div>
+        <div class="form-row">
+          <div class="form-group fg-6"><label>Endpoint URL</label><input class="form-control" id="opcua-endpoint_url" value="opc.tcp://127.0.0.1:4840"></div>
+          <div class="form-group fg-2"><label>超时(ms)</label><input class="form-control" id="opcua-timeout_ms" type="number" value="5000"></div>
+          <div class="form-group fg-2"><label>轮询(s)</label><input class="form-control" id="opcua-poll_interval" type="number" step="0.1" value="1.0"></div>
+          <div class="form-group fg-3"><label>安全策略</label><input class="form-control" id="opcua-security_policy" value="None"></div>
+          <div class="form-group fg-2"><label>用户名</label><input class="form-control" id="opcua-username"></div>
+          <div class="form-group fg-2"><label>密码</label><input class="form-control" id="opcua-password" type="password"></div>
+        </div>
+      </div>
+
+      <!-- DLT645 / DLT698 共用总线参数 -->
+      <div id="proto-dlt" class="proto-section" style="display:none">
+        <div class="section-title">总线连接参数</div>
+        <div class="form-row">
+          <div class="form-group fg-2">
+            <label>连接方式</label>
+            <select class="form-control" id="dlt-connection_type" onchange="dltConnChange()">
+              <option value="tcp">TCP 网关</option>
+              <option value="serial">串口</option>
+            </select>
+          </div>
+          <div class="form-group fg-3" id="dlt-tcp-host-group"><label>TCP 主机</label><input class="form-control" id="dlt-host" value="127.0.0.1"></div>
+          <div class="form-group fg-2" id="dlt-tcp-port-group"><label>TCP 端口</label><input class="form-control" id="dlt-tcp_port" type="number" value="20108"></div>
+          <div class="form-group fg-3" id="dlt-serial-group" style="display:none"><label>串口设备</label><input class="form-control" id="dlt-serial_port" value="/dev/ttyUSB0"></div>
+          <div class="form-group fg-2" id="dlt-baud-group" style="display:none"><label>波特率</label><input class="form-control" id="dlt-baud_rate" type="number" value="9600"></div>
+          <div class="form-group fg-2"><label>超时(ms)</label><input class="form-control" id="dlt-timeout_ms" type="number" value="3000"></div>
+          <div class="form-group fg-2"><label>轮询(s)</label><input class="form-control" id="dlt-poll_interval" type="number" step="0.5" value="5.0"></div>
+        </div>
+      </div>
+
+      <!-- 采集点 / 电表 区域 -->
+      <div class="section-title" style="margin-top:16px">
+        <span id="points-section-title">采集点</span>
+        <button class="btn btn-sm btn-success" style="float:right" id="addPointBtn" onclick="pointAdd()">＋ 添加点</button>
+      </div>
+      <div id="points-container"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-default" onclick="devModalClose()">取消</button>
+      <button class="btn btn-primary" onclick="devSave()">保存设备</button>
+    </div>
+  </div>
+</div>

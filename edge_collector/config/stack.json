@@ -1,0 +1,906 @@
+{
+    "_comment": "全栈演示配置：三台变压器全部经 IEC 61850 采集。对象引用为演示命名，现场须按厂家 ICD/CID 替换。",
+    "mqtt": {
+        "broker": "127.0.0.1",
+        "port": 15631,
+        "client_id": "dga_edge",
+        "topic_prefix": "substation/st01",
+        "qos": 1,
+        "retain": false,
+        "keepalive": 60
+    },
+    "web": {
+        "enabled": true,
+        "port": 15680,
+        "bind": "0.0.0.0",
+        "debug": true,
+        "debug_root": "/projects/91/transformer/algorithm/industrial_collector/web"
+    },
+    "logging": {
+        "level": "info",
+        "file": "/projects/91_transformer_algorithm/run/stack.log",
+        "max_bytes": 10485760,
+        "backup_count": 5
+    },
+    "cache": {
+        "enabled": true,
+        "db_path": "/projects/91_transformer_algorithm/run/stack.db",
+        "retention_hours": 168,
+        "max_rows": 3000000,
+        "replay_rate_ms": 50,
+        "replay_chunk": 200
+    },
+    "dga_db": {
+        "enabled": true,
+        "db_path": "/projects/91_transformer_algorithm/run/stack.db"
+    },
+    "alert_limits": {
+        "c2h2": {
+            "warn": 0.3,
+            "alarm": 1.0,
+            "danger": 2.0,
+            "trip": 5.0,
+            "op": ">"
+        },
+        "c2h2_detect": 0.0,
+        "c2h4": {
+            "warn": 50,
+            "alarm": 100,
+            "danger": 200,
+            "trip": null,
+            "op": ">"
+        },
+        "c2h6": {
+            "warn": 65,
+            "alarm": 100,
+            "danger": 150,
+            "trip": null,
+            "op": ">"
+        },
+        "ch4": {
+            "warn": 120,
+            "alarm": 400,
+            "danger": 1000,
+            "trip": null,
+            "op": ">"
+        },
+        "clamp_current": {
+            "warn": null,
+            "alarm": 100,
+            "danger": 300,
+            "trip": null,
+            "op": ">="
+        },
+        "co": {
+            "warn": 350.0,
+            "alarm": 570.0,
+            "danger": 1200.0,
+            "trip": 1600.0,
+            "op": ">"
+        },
+        "co2": {
+            "warn": 2500,
+            "alarm": 4000,
+            "danger": 10000,
+            "trip": null,
+            "op": ">"
+        },
+        "co_over_co2": {
+            "warn": null,
+            "alarm": 0.1,
+            "danger": 0.25,
+            "trip": null,
+            "op": ">"
+        },
+        "core_current": {
+            "warn": null,
+            "alarm": 100,
+            "danger": 300,
+            "trip": null,
+            "op": ">="
+        },
+        "gas_content": {
+            "warn": 2,
+            "alarm": 3,
+            "danger": 5,
+            "trip": null,
+            "op": ">="
+        },
+        "h2": {
+            "warn": 100.0,
+            "alarm": 300.0,
+            "danger": null,
+            "trip": 700.0,
+            "op": ">"
+        },
+        "micro_water": {
+            "warn": null,
+            "alarm": 25.0,
+            "danger": 35.0,
+            "trip": 50.0,
+            "op": ">="
+        },
+        "oil_level": {
+            "warn": null,
+            "alarm": 10,
+            "danger": 5,
+            "trip": null,
+            "op": "<="
+        },
+        "oil_temp": {
+            "warn": null,
+            "alarm": 85,
+            "danger": 95,
+            "trip": null,
+            "op": ">="
+        },
+        "tdcg": {
+            "warn": 720,
+            "alarm": 1920,
+            "danger": 4630,
+            "trip": null,
+            "op": ">"
+        },
+        "total_hc": {
+            "warn": 150.0,
+            "alarm": 300.0,
+            "danger": 500.0,
+            "trip": 700.0,
+            "op": ">="
+        }
+    },
+    "rate_limits": {
+        "enabled": true,
+        "min_days_daily": 0.5,
+        "min_days_monthly": 7.0,
+        "monthly_window_days": 30.0,
+        "daily_max_gap_days": 3.0,
+        "monthly_max_gap_days": 15.0,
+        "baseline_retention_days": 400.0,
+        "relative_min_delta_ppm": 2.0,
+        "daily": {
+            "h2": {
+                "warn": 30.0,
+                "alarm": null,
+                "danger": null,
+                "op": ">",
+                "trip": null
+            },
+            "ch4": {
+                "warn": 30.0,
+                "alarm": null,
+                "danger": null,
+                "op": ">",
+                "trip": null
+            },
+            "c2h6": {
+                "warn": 30.0,
+                "alarm": null,
+                "danger": null,
+                "op": ">",
+                "trip": null
+            },
+            "c2h4": {
+                "warn": 30.0,
+                "alarm": null,
+                "danger": null,
+                "op": ">",
+                "trip": null
+            },
+            "c2h2": {
+                "warn": 30.0,
+                "alarm": null,
+                "danger": null,
+                "op": ">",
+                "trip": null
+            },
+            "co": {
+                "warn": 30.0,
+                "alarm": null,
+                "danger": null,
+                "op": ">",
+                "trip": null
+            },
+            "tdcg": {
+                "warn": 30.0,
+                "alarm": null,
+                "danger": null,
+                "op": ">",
+                "trip": null
+            }
+        },
+        "monthly": {
+            "c2h2": {
+                "warn": 3.0,
+                "alarm": null,
+                "danger": null,
+                "op": ">",
+                "trip": null
+            }
+        },
+        "relative_monthly": {
+            "total_hc": {
+                "warn": 10.0,
+                "alarm": null,
+                "danger": null,
+                "op": ">",
+                "trip": null
+            }
+        },
+        "absolute_gas": {
+            "total_hc": {
+                "warn": 6.0,
+                "alarm": null,
+                "danger": null,
+                "op": ">",
+                "trip": null
+            },
+            "c2h2": {
+                "warn": 0.1,
+                "alarm": null,
+                "danger": null,
+                "op": ">",
+                "trip": null
+            }
+        }
+    },
+    "devices": [
+        {
+            "id": "dga_tx1",
+            "enabled": true,
+            "protocol": "iec61850",
+            "company_id": "DEMO-A",
+            "station_id": "ST-01",
+            "transformer_id": "T1",
+            "nameplate": {
+                "model": "DEMO-SFZ9-50000/110",
+                "capacity_kva": "50000",
+                "manufacturer": "演示厂家（非真实台账，现场必须替换）",
+                "made_on": "2002-06-18",
+                "commissioned_on": "2002-08-01",
+                "voltage_kv": "110",
+                "oil_mass_kg": "18750",
+                "oil_density_kg_per_l": "0.89",
+                "op_state": ""
+            },
+            "reconnect_interval_sec": 10,
+            "iec61850": {
+                "host": "127.0.0.1",
+                "port": 15638,
+                "poll_interval": 5.0,
+                "timeout_ms": 5000,
+                "auth_password": "",
+                "use_reports": false,
+                "points": [
+                    {
+                        "name": "h2",
+                        "object_ref": "TransformerT1/SIML1.H2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "氢气"
+                    },
+                    {
+                        "name": "ch4",
+                        "object_ref": "TransformerT1/SIML1.CH4.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "甲烷"
+                    },
+                    {
+                        "name": "c2h6",
+                        "object_ref": "TransformerT1/SIML1.C2H6.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "乙烷"
+                    },
+                    {
+                        "name": "c2h4",
+                        "object_ref": "TransformerT1/SIML1.C2H4.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "乙烯"
+                    },
+                    {
+                        "name": "c2h2",
+                        "object_ref": "TransformerT1/SIML1.C2H2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "乙炔"
+                    },
+                    {
+                        "name": "oil_temp",
+                        "object_ref": "TransformerT1/SIML1.OilTmp.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "C",
+                        "description": "油温"
+                    },
+                    {
+                        "name": "co",
+                        "object_ref": "TransformerT1/SIML1.CO.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "一氧化碳"
+                    },
+                    {
+                        "name": "co2",
+                        "object_ref": "TransformerT1/SIML1.CO2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "二氧化碳"
+                    },
+                    {
+                        "name": "total_hc",
+                        "object_ref": "TransformerT1/SIML1.TotalHC.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "总烃"
+                    },
+                    {
+                        "name": "micro_water",
+                        "object_ref": "TransformerT1/SIML1.H2O.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "mg/L",
+                        "description": "微水"
+                    },
+                    {
+                        "name": "o2",
+                        "object_ref": "TransformerT1/SIML1.O2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "氧气"
+                    },
+                    {
+                        "name": "n2",
+                        "object_ref": "TransformerT1/SIML1.N2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "氮气"
+                    },
+                    {
+                        "name": "gas_content",
+                        "object_ref": "TransformerT1/SIML1.GasCnt.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "%",
+                        "description": "含气量"
+                    },
+                    {
+                        "name": "core_current",
+                        "object_ref": "TransformerT1/SIML1.CoreA.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "mA",
+                        "description": "铁芯电流"
+                    },
+                    {
+                        "name": "clamp_current",
+                        "object_ref": "TransformerT1/SIML1.ClampA.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "mA",
+                        "description": "夹件电流"
+                    },
+                    {
+                        "name": "oil_level",
+                        "object_ref": "TransformerT1/SIML1.OilLev.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "%",
+                        "description": "油位"
+                    },
+                    {
+                        "name": "oil_temp_top",
+                        "object_ref": "TransformerT1/SIML1.OilTmpTop.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "顶层油温"
+                    },
+                    {
+                        "name": "oil_temp_bottom",
+                        "object_ref": "TransformerT1/SIML1.OilTmpBot.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "底层油温"
+                    },
+                    {
+                        "name": "winding_temp",
+                        "object_ref": "TransformerT1/SIML1.WdgTmp.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "绕组温度"
+                    },
+                    {
+                        "name": "ambient_temp",
+                        "object_ref": "TransformerT1/SIML1.EnvTmp.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "环境温度"
+                    },
+                    {
+                        "name": "ambient_humidity",
+                        "object_ref": "TransformerT1/SIML1.EnvHum.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "%RH",
+                        "description": "环境湿度"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "dga_tx2",
+            "enabled": true,
+            "protocol": "iec61850",
+            "company_id": "DEMO-A",
+            "station_id": "ST-01",
+            "transformer_id": "T2",
+            "nameplate": {
+                "model": "DEMO-SFZ9-50000/110",
+                "capacity_kva": "50000",
+                "manufacturer": "",
+                "made_on": "",
+                "commissioned_on": "",
+                "voltage_kv": "110",
+                "oil_mass_kg": "18750",
+                "oil_density_kg_per_l": "0.89",
+                "op_state": ""
+            },
+            "reconnect_interval_sec": 10,
+            "iec61850": {
+                "host": "127.0.0.1",
+                "port": 15638,
+                "poll_interval": 5.0,
+                "timeout_ms": 5000,
+                "auth_password": "",
+                "use_reports": false,
+                "points": [
+                    {
+                        "name": "h2",
+                        "object_ref": "TransformerT2/SIML1.H2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "氢气"
+                    },
+                    {
+                        "name": "ch4",
+                        "object_ref": "TransformerT2/SIML1.CH4.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "甲烷"
+                    },
+                    {
+                        "name": "c2h6",
+                        "object_ref": "TransformerT2/SIML1.C2H6.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "乙烷"
+                    },
+                    {
+                        "name": "c2h4",
+                        "object_ref": "TransformerT2/SIML1.C2H4.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "乙烯"
+                    },
+                    {
+                        "name": "c2h2",
+                        "object_ref": "TransformerT2/SIML1.C2H2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "乙炔"
+                    },
+                    {
+                        "name": "oil_temp",
+                        "object_ref": "TransformerT2/SIML1.OilTmp.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "C",
+                        "description": "油温"
+                    },
+                    {
+                        "name": "co",
+                        "object_ref": "TransformerT2/SIML1.CO.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "一氧化碳"
+                    },
+                    {
+                        "name": "co2",
+                        "object_ref": "TransformerT2/SIML1.CO2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "二氧化碳"
+                    },
+                    {
+                        "name": "total_hc",
+                        "object_ref": "TransformerT2/SIML1.TotalHC.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "总烃"
+                    },
+                    {
+                        "name": "micro_water",
+                        "object_ref": "TransformerT2/SIML1.H2O.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "mg/L",
+                        "description": "微水"
+                    },
+                    {
+                        "name": "o2",
+                        "object_ref": "TransformerT2/SIML1.O2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "氧气"
+                    },
+                    {
+                        "name": "n2",
+                        "object_ref": "TransformerT2/SIML1.N2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "氮气"
+                    },
+                    {
+                        "name": "gas_content",
+                        "object_ref": "TransformerT2/SIML1.GasCnt.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "%",
+                        "description": "含气量"
+                    },
+                    {
+                        "name": "core_current",
+                        "object_ref": "TransformerT2/SIML1.CoreA.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "mA",
+                        "description": "铁芯电流"
+                    },
+                    {
+                        "name": "clamp_current",
+                        "object_ref": "TransformerT2/SIML1.ClampA.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "mA",
+                        "description": "夹件电流"
+                    },
+                    {
+                        "name": "oil_level",
+                        "object_ref": "TransformerT2/SIML1.OilLev.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "%",
+                        "description": "油位"
+                    },
+                    {
+                        "name": "oil_temp_top",
+                        "object_ref": "TransformerT2/SIML1.OilTmpTop.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "顶层油温"
+                    },
+                    {
+                        "name": "oil_temp_bottom",
+                        "object_ref": "TransformerT2/SIML1.OilTmpBot.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "底层油温"
+                    },
+                    {
+                        "name": "winding_temp",
+                        "object_ref": "TransformerT2/SIML1.WdgTmp.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "绕组温度"
+                    },
+                    {
+                        "name": "ambient_temp",
+                        "object_ref": "TransformerT2/SIML1.EnvTmp.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "环境温度"
+                    },
+                    {
+                        "name": "ambient_humidity",
+                        "object_ref": "TransformerT2/SIML1.EnvHum.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "%RH",
+                        "description": "环境湿度"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "dga_tx3",
+            "enabled": true,
+            "protocol": "iec61850",
+            "company_id": "DEMO-A",
+            "station_id": "ST-01",
+            "transformer_id": "T3",
+            "nameplate": {
+                "model": "DEMO-SFZ9-50000/110",
+                "capacity_kva": "50000",
+                "manufacturer": "",
+                "made_on": "",
+                "commissioned_on": "",
+                "voltage_kv": "110",
+                "oil_mass_kg": "18750",
+                "oil_density_kg_per_l": "0.89",
+                "op_state": ""
+            },
+            "reconnect_interval_sec": 10,
+            "iec61850": {
+                "host": "127.0.0.1",
+                "port": 15638,
+                "poll_interval": 5.0,
+                "timeout_ms": 5000,
+                "auth_password": "",
+                "use_reports": false,
+                "points": [
+                    {
+                        "name": "h2",
+                        "object_ref": "TransformerT3/SIML1.H2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "氢气"
+                    },
+                    {
+                        "name": "ch4",
+                        "object_ref": "TransformerT3/SIML1.CH4.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "甲烷"
+                    },
+                    {
+                        "name": "c2h6",
+                        "object_ref": "TransformerT3/SIML1.C2H6.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "乙烷"
+                    },
+                    {
+                        "name": "c2h4",
+                        "object_ref": "TransformerT3/SIML1.C2H4.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "乙烯"
+                    },
+                    {
+                        "name": "c2h2",
+                        "object_ref": "TransformerT3/SIML1.C2H2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "ppm",
+                        "description": "乙炔"
+                    },
+                    {
+                        "name": "oil_temp",
+                        "object_ref": "TransformerT3/SIML1.OilTmp.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "C",
+                        "description": "油温"
+                    },
+                    {
+                        "name": "co",
+                        "object_ref": "TransformerT3/SIML1.CO.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "一氧化碳"
+                    },
+                    {
+                        "name": "co2",
+                        "object_ref": "TransformerT3/SIML1.CO2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "二氧化碳"
+                    },
+                    {
+                        "name": "total_hc",
+                        "object_ref": "TransformerT3/SIML1.TotalHC.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "总烃"
+                    },
+                    {
+                        "name": "micro_water",
+                        "object_ref": "TransformerT3/SIML1.H2O.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "mg/L",
+                        "description": "微水"
+                    },
+                    {
+                        "name": "o2",
+                        "object_ref": "TransformerT3/SIML1.O2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "氧气"
+                    },
+                    {
+                        "name": "n2",
+                        "object_ref": "TransformerT3/SIML1.N2.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "μL/L",
+                        "description": "氮气"
+                    },
+                    {
+                        "name": "gas_content",
+                        "object_ref": "TransformerT3/SIML1.GasCnt.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "%",
+                        "description": "含气量"
+                    },
+                    {
+                        "name": "core_current",
+                        "object_ref": "TransformerT3/SIML1.CoreA.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "mA",
+                        "description": "铁芯电流"
+                    },
+                    {
+                        "name": "clamp_current",
+                        "object_ref": "TransformerT3/SIML1.ClampA.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "mA",
+                        "description": "夹件电流"
+                    },
+                    {
+                        "name": "oil_level",
+                        "object_ref": "TransformerT3/SIML1.OilLev.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "%",
+                        "description": "油位"
+                    },
+                    {
+                        "name": "oil_temp_top",
+                        "object_ref": "TransformerT3/SIML1.OilTmpTop.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "顶层油温"
+                    },
+                    {
+                        "name": "oil_temp_bottom",
+                        "object_ref": "TransformerT3/SIML1.OilTmpBot.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "底层油温"
+                    },
+                    {
+                        "name": "winding_temp",
+                        "object_ref": "TransformerT3/SIML1.WdgTmp.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "绕组温度"
+                    },
+                    {
+                        "name": "ambient_temp",
+                        "object_ref": "TransformerT3/SIML1.EnvTmp.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "℃",
+                        "description": "环境温度"
+                    },
+                    {
+                        "name": "ambient_humidity",
+                        "object_ref": "TransformerT3/SIML1.EnvHum.mag.f",
+                        "fc": "MX",
+                        "scale": 1.0,
+                        "offset": 0.0,
+                        "unit": "%RH",
+                        "description": "环境湿度"
+                    }
+                ]
+            }
+        }
+    ]
+}

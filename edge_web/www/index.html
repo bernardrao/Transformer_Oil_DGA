@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<!-- 固定 PC 宽度：不做手机自适应，手机按 1200px 布局后整体缩放（= PC 效果不变）。
+     数值须与 style.css 的 --app-w 保持一致。 -->
+<meta name="viewport" content="width=1200">
+<title>工业采集管理</title>
+<!-- ★app.js 第一時間加載★ 排在 CSS/片段之前、最高优先立即取。它一执行就 startSSE()
+     （数据线立刻开跑）+ 注册 store('rt')，随后自驱动 boot()：alpine.js → 主页 油中气体
+     (DGA) 优先出屏 → 空闲后台预取 统计/配置/日志。 -->
+<!-- ★阈值是生成物★ 由 scripts/gen_alert_limits.py 从
+     standards/custom_limit_policy.json 生成。dga.js 是懒加载的（导航到"油中气体"
+     页才拉），而它依赖这里的 ALERT_LIMITS_GEN 全局 —— 所以这一份必须**早加载**。
+     文件只有二十来行，早加载的代价可以忽略；晚了则是 dga.js 直接抛异常、整页空白。 -->
+<script src="/assets/alert_limits.gen.js"></script>
+<script src="/assets/app.js"></script>
+<!-- 主页(DGA)关键链并行预取：下载并行、执行顺序仍由 boot() 串行保证，塌掉多级瀑布 -->
+<link rel="preload" href="/assets/alpine.js"   as="script">
+<link rel="preload" href="/assets/dga.js"      as="script">
+<link rel="preload" href="/assets/trend.js"    as="script">
+<link rel="preload" href="/pages/dga.html"     as="fetch" crossorigin>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/dga.css">
+</head>
+<body>
+<!-- HMI：无顶部栏、无侧边栏。全屏即内容，导航靠主屏「▦ 系统信息」进枢纽页再分流。 -->
+<div class="wrapper" id="wrapper">
+  <!-- 主内容（页面片段由 app.js 的 boot/ensurePage 注入；主页=油中气体 DGA）-->
+  <div class="content-wrapper">
+  </div>
+</div><!-- wrapper -->
+
+<!-- 进度条 -->
+<div id="rbar"></div>
+
+<!-- 片段装载失败时的兜底提示：绝不留一个"看起来正常"的空壳页面 -->
+<div id="boot-error" style="display:none;position:fixed;inset:0;z-index:9999;
+     background:#0b1b33;color:#ffb3ab;font:14px/1.7 system-ui,sans-serif;padding:40px">
+  <h2 style="color:#ff6b5b">页面加载失败</h2>
+  <p id="boot-error-msg"></p>
+  <p style="color:#8fb6e8">页面片段在 <code>/pages/</code> 下。生产（内嵌）模式需要在
+     <code>scripts/gen_web.py</code> 的 ASSETS 表里登记后重新编译；debug 模式直接从
+     <code>web/</code> 目录伺服，无需登记。</p>
+</div>
+<!-- ★启动编排在 app.js 的 boot()★ index.html 只在 <head> 里 async 引入 app.js；
+     app.js 一执行就开数据线、注册 store，再 DOM 就绪后 boot()：alpine → 默认页 → 后台预取。 -->
+</body>
+</html>

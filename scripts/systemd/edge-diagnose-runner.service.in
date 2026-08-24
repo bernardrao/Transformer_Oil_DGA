@@ -1,0 +1,23 @@
+[Unit]
+Description=边缘诊断快照闸门 snapshot_runner（readings → diagnosis / review_event）
+# 采集器要先写出 readings 才有东西可判；连不上也不致命（下一轮再判）。
+After=network-online.target industrial-collector.service
+Wants=industrial-collector.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=@SRC@
+Environment=PYTHONUNBUFFERED=1
+# 与 result_uploader 共用同一个 SQLite（WAL + busy_timeout，写入方按表分离）
+ExecStart=/usr/bin/python3 -m edge_diagnose.pipeline.snapshot_runner \
+  --db @RUN@/stack.db \
+  --interval 10 --quiet --retention-days 7 --max-rows-per-device 200000
+# ★崩溃自愈★：诊断停摆 = 漏报通道，必须永远重试
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

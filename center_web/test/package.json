@@ -1,0 +1,14 @@
+{
+  "name": "center-web-test",
+  "version": "1.0.0",
+  "private": true,
+  "description": "中心侧 Web 渲染回归（Playwright 驱动本机 Chrome，打真实后端）",
+  "scripts": {
+    "test": "node render_check.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.62.0",
+    "playwright-core": "^1.50.0"
+  },
+  "comment": "用 playwright-core + 系统 Chrome：不下载浏览器。★jsdom 不行★——SvelteKit 产出 ESM 模块脚本，jsdom 不执行 type=module"
+}

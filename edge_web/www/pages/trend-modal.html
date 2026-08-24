@@ -1,0 +1,12 @@
+<!-- 趋势弹窗：点击 DGA 气体行打开（trend.js）。挂在 body（PAGE_HTML_EXTRA.dga）。
+     历史为本次会话累计的实时采样，非入库历史。点遮罩空白处或✕关闭。 -->
+<div id="trend-modal" class="trend-modal" onclick="if(event.target===this)closeTrend()">
+  <div class="trend-box">
+    <div class="trend-head">
+      <span id="trend-title">趋势</span>
+      <button class="trend-close" onclick="closeTrend()">✕</button>
+    </div>
+    <div class="trend-canvas-wrap"><canvas id="trend-canvas"></canvas></div>
+    <div class="trend-foot">曲线为本次会话累计的实时采样值，非数据库历史</div>
+  </div>
+</div>

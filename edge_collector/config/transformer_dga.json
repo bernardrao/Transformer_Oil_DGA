@@ -1,0 +1,364 @@
+{
+  "_comment_1": "变压器 DGA 在线监测采集配置。变压器侧以 IEC61850(智能变电站/在线监测IED) 与 IEC104(变电站RTU) 为主。",
+  "_comment_2": "★重要★ 下面 object_ref / ioa 均为占位示例，必须按厂家 ICD/CID 文件(61850)或RTU点表(104)替换为实际地址，否则采不到数。",
+  "_comment_3": "点名(name)必须用 h2/ch4/c2h6/c2h4/c2h2/oil_temp 这套规范名，桥接层按此归一落到 readings 表(大小写不敏感)。",
+  "_comment_4": "poll_interval=900 秒 = 15分钟，与诊断流水线的采样节拍一致。",
+  "mqtt": {
+    "broker": "192.168.1.100",
+    "port": 1883,
+    "client_id": "transformer_dga_collector",
+    "username": "",
+    "password": "",
+    "topic_prefix": "substation/st01",
+    "qos": 1,
+    "retain": false,
+    "keepalive": 60
+  },
+  "devices": [
+    {
+      "_comment": "1号主变 DGA 在线监测装置 —— IEC61850 MMS。object_ref 需从厂家 ICD/CID 取实际路径。",
+      "id": "dga_tx1",
+      "company_id": "DEMO-A",
+      "station_id": "ST-01",
+      "transformer_id": "T1",
+      "enabled": true,
+      "protocol": "iec61850",
+      "reconnect_interval_sec": 30,
+      "iec61850": {
+        "host": "192.168.1.211",
+        "port": 102,
+        "poll_interval": 900.0,
+        "timeout_ms": 5000,
+        "auth_password": "",
+        "use_reports": false,
+        "points": [
+          {
+            "name": "h2",
+            "object_ref": "DGA/SIML1.H2.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "uL/L",
+            "description": "氢气★"
+          },
+          {
+            "name": "ch4",
+            "object_ref": "DGA/SIML1.CH4.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "uL/L",
+            "description": "甲烷★"
+          },
+          {
+            "name": "c2h6",
+            "object_ref": "DGA/SIML1.C2H6.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "uL/L",
+            "description": "乙烷★"
+          },
+          {
+            "name": "c2h4",
+            "object_ref": "DGA/SIML1.C2H4.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "uL/L",
+            "description": "乙烯★"
+          },
+          {
+            "name": "c2h2",
+            "object_ref": "DGA/SIML1.C2H2.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "uL/L",
+            "description": "乙炔★"
+          },
+          {
+            "name": "oil_temp",
+            "object_ref": "DGA/STMP1.Tmp.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "C",
+            "description": "油温★"
+          },
+          {
+            "name": "oil_level",
+            "object_ref": "DGA/SLVL1.Lev.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "%",
+            "description": "油位"
+          },
+          {
+            "name": "co",
+            "object_ref": "DGA/SIML1.CO.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "uL/L",
+            "description": "一氧化碳"
+          },
+          {
+            "name": "co2",
+            "object_ref": "DGA/SIML1.CO2.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "uL/L",
+            "description": "二氧化碳"
+          },
+          {
+            "name": "total_hc",
+            "object_ref": "DGA/SIML1.TotHc.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "uL/L",
+            "description": "总烃"
+          },
+          {
+            "name": "gas_content",
+            "object_ref": "DGA/SIML1.GasCnt.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "%",
+            "description": "含气量"
+          },
+          {
+            "name": "micro_water",
+            "object_ref": "DGA/SIML1.H2O.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "mg/L",
+            "description": "微水"
+          },
+          {
+            "name": "o2",
+            "object_ref": "DGA/SIML1.O2.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "uL/L",
+            "description": "氧气"
+          },
+          {
+            "name": "n2",
+            "object_ref": "DGA/SIML1.N2.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "uL/L",
+            "description": "氮气"
+          },
+          {
+            "name": "core_current",
+            "object_ref": "DGA/ZGIL1.CoreA.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "mA",
+            "description": "铁芯电流"
+          },
+          {
+            "name": "clamp_current",
+            "object_ref": "DGA/ZGIL2.ClmpA.mag.f",
+            "fc": "MX",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "mA",
+            "description": "夹件电流"
+          }
+        ]
+      }
+    },
+    {
+      "_comment": "2号主变 DGA —— 经变电站 RTU 以 IEC104 上送。ioa 需按 RTU 点表替换；type_id=13 为短浮点(M_ME_NC_1)。",
+      "id": "dga_tx2",
+      "company_id": "DEMO-A",
+      "station_id": "ST-01",
+      "transformer_id": "T2",
+      "enabled": true,
+      "protocol": "iec104",
+      "reconnect_interval_sec": 30,
+      "iec104": {
+        "host": "192.168.1.212",
+        "port": 2404,
+        "common_address": 1,
+        "poll_interval": 900.0,
+        "timeout": 10,
+        "points": [
+          {
+            "name": "h2",
+            "ioa": 16385,
+            "type_id": 13,
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "ppm",
+            "description": "氢气(占位IOA,按RTU点表替换)"
+          },
+          {
+            "name": "ch4",
+            "ioa": 16386,
+            "type_id": 13,
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "ppm",
+            "description": "甲烷(占位IOA,按RTU点表替换)"
+          },
+          {
+            "name": "c2h6",
+            "ioa": 16387,
+            "type_id": 13,
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "ppm",
+            "description": "乙烷(占位IOA,按RTU点表替换)"
+          },
+          {
+            "name": "c2h4",
+            "ioa": 16388,
+            "type_id": 13,
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "ppm",
+            "description": "乙烯(占位IOA,按RTU点表替换)"
+          },
+          {
+            "name": "c2h2",
+            "ioa": 16389,
+            "type_id": 13,
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "ppm",
+            "description": "乙炔(占位IOA,按RTU点表替换)"
+          },
+          {
+            "name": "oil_temp",
+            "ioa": 16390,
+            "type_id": 13,
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "C",
+            "description": "油温(占位IOA,按RTU点表替换)"
+          }
+        ]
+      }
+    },
+    {
+      "_comment": "备选：部分 DGA 在线监测装置只提供 Modbus TCP。默认关闭，需要时置 enabled=true。",
+      "id": "dga_tx3_modbus",
+      "company_id": "DEMO-A",
+      "station_id": "ST-01",
+      "transformer_id": "T3",
+      "enabled": false,
+      "protocol": "modbus",
+      "reconnect_interval_sec": 30,
+      "modbus": {
+        "host": "192.168.1.213",
+        "port": 502,
+        "unit_id": 1,
+        "timeout": 3,
+        "poll_interval": 900.0,
+        "points": [
+          {
+            "name": "h2",
+            "address": 0,
+            "func_code": 3,
+            "data_type": "float",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "ppm",
+            "description": "氢气(占位寄存器,按厂家点表替换)"
+          },
+          {
+            "name": "ch4",
+            "address": 2,
+            "func_code": 3,
+            "data_type": "float",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "ppm",
+            "description": "甲烷(占位寄存器,按厂家点表替换)"
+          },
+          {
+            "name": "c2h6",
+            "address": 4,
+            "func_code": 3,
+            "data_type": "float",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "ppm",
+            "description": "乙烷(占位寄存器,按厂家点表替换)"
+          },
+          {
+            "name": "c2h4",
+            "address": 6,
+            "func_code": 3,
+            "data_type": "float",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "ppm",
+            "description": "乙烯(占位寄存器,按厂家点表替换)"
+          },
+          {
+            "name": "c2h2",
+            "address": 8,
+            "func_code": 3,
+            "data_type": "float",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "ppm",
+            "description": "乙炔(占位寄存器,按厂家点表替换)"
+          },
+          {
+            "name": "oil_temp",
+            "address": 10,
+            "func_code": 3,
+            "data_type": "float",
+            "scale": 1.0,
+            "offset": 0.0,
+            "unit": "C",
+            "description": "油温(占位寄存器,按厂家点表替换)"
+          }
+        ]
+      }
+    }
+  ],
+  "web": {
+    "port": 8080,
+    "bind": "0.0.0.0",
+    "enabled": true,
+    "debug": false,
+    "tls_enabled": false
+  },
+  "logging": {
+    "level": "info",
+    "file": "/projects/91_transformer_algorithm/run/collector.log",
+    "max_bytes": 10485760,
+    "backup_count": 5,
+    "_comment": "日志写到源码树外，保证源码目录只有代码与文档。运行时产物统一放 /projects/91_transformer_algorithm/。"
+  },
+  "cache": {
+    "_comment": "与诊断流水线共用同一个 SQLite 文件（边缘侧一库到底）。本侧只建/写 cache、meta 两张表，流水线只建/写 readings、diagnosis、review_event，表名不冲突；两侧均为 WAL + busy_timeout。★必须用绝对路径★——两个进程工作目录不同，相对路径会各自指向不同文件。DGA 15分钟一条数据量小，保留可放长(30天)。",
+    "enabled": true,
+    "db_path": "/projects/91_transformer_algorithm/run/cache.db",
+    "retention_hours": 720,
+    "max_rows": 1000000,
+    "replay_rate_ms": 50,
+    "replay_chunk": 200
+  },
+  "_comment_5": "★架构分工★ C++采集器直写 readings(原始数据) -> Python诊断读readings、写diagnosis/review_event -> Web读全部。写入方按表分离，无并发冲突。设备配齐 company_id/station_id/transformer_id 才落 readings。",
+  "dga_db": {
+    "_comment": "DGA原始数据落库。与诊断流水线共用同一个SQLite文件；★必须绝对路径★。",
+    "enabled": true,
+    "db_path": "/var/lib/transformer/dga.db"
+  }
+}
