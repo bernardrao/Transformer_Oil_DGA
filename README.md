@@ -1,18 +1,158 @@
-# 任务2.2 多源信息融合诊断模型 —— 参考实现
+# 变压器油中溶解气体（DGA）在线监测与诊断
 
-对应课题2任务2.2（D-S证据理论 / 贝叶斯网络 / Transformer / GNN 两级融合），
-是可运行的代码骨架，不是最终产品代码。核心设计目标：**把所有需要专家知识
-或实测数据标定的部分都做成显式参数**，代码结构和接口先跑通，具体数值由你
-后续逐步补充。
+边缘采集（C++）→ 边缘诊断（Python）→ 中心汇聚（ClickHouse）→ 只读看板（Vue3）
+的一整套在线监测系统，外加课题2任务2.2 的中心侧融合模型骨架。
+
+> **本文档后半部分**（「任务2.2 多源信息融合诊断模型」那个大标题以下）
+> **只讲模型骨架**（D-S / 贝叶斯网络 / Transformer / GNN 两级融合），
+> 那是**还没接线**的中心侧算法。现在真正在跑的是边缘那条链路，
+> 起停见下面的「[启停](#启停)」，装机见「[从零开始：编译 + 安装](#从零开始编译--安装)」。
+
+---
+
+## 启停
+
+全部走 `scripts/stack.sh` 这一个入口，**不要手工 `systemctl start` 单个服务** ——
+启动顺序是有讲究的，见下面「顺序为什么不能乱」。
+
+```bash
+cd <仓库根>                                      # 本机是 /projects/91/transformer/algorithm
+export CLICKHOUSE_PASSWORD=… IC_CH_PASSWORD=…   # ★口令不在仓库里，见「凭据」一节★
+
+./scripts/stack.sh              # ＝ status（默认）
+./scripts/stack.sh start        # 按依赖顺序拉起（幂等，已在跑的跳过）
+./scripts/stack.sh stop         # 逆序停止
+./scripts/stack.sh restart      # stop → sleep 2 → start
+./scripts/stack.sh test         # 全部回归：C++ 纯函数 / Python 诊断 / 前端渲染
+./scripts/stack.sh logs edge-web   # 省略服务名 = industrial-collector，各 60 行
+./scripts/stack.sh adopt        # 把手工起的野进程收编成 systemd 单元
+```
+
+### 9 个服务与顺序
+
+`start` 按下表从上到下，`stop` 从下到上：
+
+| # | 服务 | 是什么 |
+|---|---|---|
+| ⓪ | `center-sink-broker` | MQTT broker :15631（docker 容器 `ic_mqtt`） |
+| ① | `dga-61850-source` | 模拟数据源 :15638（三台 × 16 个量） |
+| ② | `industrial-collector` | 采集 ★不监听任何 HTTP 端口★ |
+| ②′ | `edge-web` | 边缘 HMI :15680（独立进程） |
+| ②″ | `adv-edge-web` | 边缘高级版 :15681（只读 `stack.db`） |
+| ③ | `edge-diagnose-runner` | 诊断闸门 readings → diagnosis |
+| | `edge-result-uploader` | 边缘结论上送 |
+| ⑤ | `center-sink-consumer` | 中心消费入库 → ClickHouse |
+| ⑥ | `center-web` | 中心看板 :15690 |
+
+### 顺序为什么不能乱
+
+- **⓪ 必须排在 ② 之前。** 采集器在 broker 未就绪时启动，曾经会永远停在「首连失败」
+  而**北向静默中断** —— 所有单元都是 `active`、界面一切正常、数据就是不上去
+  （2026-07-30 抓到，已修，见 TODO）。真机上 broker 在中心、跨广域网，随时可能
+  不可达，所以**顺序只是降低踩坑概率，不是那个 bug 的修复**。
+- **② 连不上 ① 就没有数据；③ 要等 ② 写出 readings 才有东西可判。**
+- **②′ / ②″ 可以任意时刻起停**，连不上 ② 时界面如实显示「采集器未运行」，不会跟着起不来。
+  ★反过来绝对不行★：`industrial-collector` 的 unit 里不得出现任何指向 edge-web 的
+  `After/Requires/Wants`，否则 Web 崩溃循环会拖住采集 = 凭空多一条故障链。
+
+### ★`stop` 停不干净的两处★
+
+```bash
+./scripts/stack.sh stop                     # 只停上面那 9 个服务
+sudo systemctl stop dga-rate-baseline.timer dga-db-maintenance.timer   # ★还要这一条★
+```
+
+1. **两个定时器不在 `stop` 的清单里**，`stop` 完照样按时触发。实测 `stop` 之后
+   `dga-rate-baseline.timer` 仍在 `active`，1 小时后照常跑基线保留。
+   要真的「全停」，得按上面那条把 timer 也停掉。
+2. **`stop` 不动 ClickHouse**，那是本机公共服务，别人也在用 —— 这是**有意的**，不是漏了。
+
+### `status` 看的是什么
+
+★**行数在不在涨，不是 PID 在不在**★ —— 全链路最常见的故障形态是
+「进程都在、界面不报错、数据其实没在流」，上面 ⓪ 那个活例子就是。
+`status` 会隔 10 秒采样两次，逐跳打出增量：
+
+```
+① 模拟源 → 采集 (readings)      302924 行  +5 ↑
+② 采集 → 北向环 (cache_ring)   1659985 行  +6 ↑
+③ 诊断产出 (diagnosis)          302948 行  +5 ↑
+④ 上送 → 中心 (center.readings)          读不到
+```
+
+第一段还会把解析后的 `IC_SRC / IC_OUT / IC_RUN / IC_DB` 打出来 ——
+★路径覆盖写错了必须当场看见★，否则它会去查一个不存在的库，而
+「行数没在涨」和「数据真的停了」在屏幕上长得一模一样。
+
+## 从零开始：编译 + 安装
+
+每一步都是 `scripts/install.sh` 里的一个函数，各自幂等，`bash scripts/install.sh list`
+列出全部。最短路径：
+
+```bash
+bash scripts/install.sh deps_system        # 系统包
+bash scripts/install.sh deps_python        # numpy/pandas/flask/paho-mqtt（★不含 torch★）
+bash scripts/install.sh build_collector    # 采集器 + 边缘 Web，全静态，约 20~25 分钟
+bash scripts/install.sh build_datasource   # 61850 模拟数据源（★独立一步，最容易漏★）
+bash scripts/install.sh setup_run          # 运行目录 + stack.json 的四处绝对路径
+bash scripts/install.sh install_units      # 渲染 systemd 模板并安装
+bash scripts/install.sh enable_units       # enable --now
+```
+
+边缘机可以直接 `bash scripts/install.sh all_edge` 一把过（★不含 north 结论上送★，
+要送中心得另跑 `install_units north`）；中心机是 `all_center`。
+完整步骤、离线编译、排障见 **[BUILD_AND_RUN.md](BUILD_AND_RUN.md)**。
+
+> **★编译产物和源码是两棵树★** 源码在 `/projects/91/transformer/algorithm/`，
+> 产物/运行目录在 `/projects/91_transformer_algorithm/`（`IC_OUT` 可覆盖）。
+> 两棵树混起来是本项目最常见的踩坑方式 —— 表现是 `status` 认的是新路径、
+> `test` 跑的还是旧路径的二进制。
+
+## 页面
+
+| 地址 | 是什么 |
+|---|---|
+| http://127.0.0.1:15680/ | 边缘 HMI（基础版，由 `edge_web_server` 监听，★采集器 0 个监听端口★） |
+| http://127.0.0.1:15681/ | 边缘高级版（竖屏，Vue3 + Flask） |
+| http://127.0.0.1:15690/ | 中心看板（★只读★） |
+
+★**这三个页面都没有鉴权**★，当前只在内网监听，不要直接映射到公网。
+
+## 凭据
+
+**仓库里一个口令都没有**，13 个 systemd 单元模板里连占位符都没有。中心侧
+ClickHouse 凭据放在 `/etc/dga/center-{sink,web}.env`，各自 `chmod 600`：
+
+```bash
+bash scripts/install.sh install_credentials
+```
+
+★**一个服务一个文件，绝不合并**★ —— systemd 的 `EnvironmentFile` 里后写的同名变量
+会覆盖先写的，合并就等于把只读账号悄悄提权成读写账号。
+
+手工跑脚本或测试时，口令从环境变量来：
+
+```bash
+export CLICKHOUSE_PASSWORD=…   # center_web / 测试用
+export IC_CH_PASSWORD=…        # stack.sh 查中心库用
+```
+
+★**没配的时候是明说「未配置」，不是静默返回空**★：`stack.sh status` 会把中心库那几行
+打成黄字「未配置 IC_CH_PASSWORD」，`soe_debounce_check` 会 `exit 2` 并写明
+「这是没跑，不是通过」。理由是「行数确实没涨」和「根本没查成」在屏幕上长得一模一样，
+而那正是这个项目最怕的一类漏报。
+
+---
 
 ## 文档索引
 
-**本文档只讲任务2.2 的模型骨架**（中心侧融合算法）。全系统的其它方面各有专文：
+上面的「快速开始」只够把系统跑起来。往下每一块各有专文：
 
 | 文档 | 讲什么 | 什么时候看 |
 |---|---|---|
-| **[BUILD_AND_RUN.md](BUILD_AND_RUN.md)** | 编译、启动顺序、端口、打实施包、排障 | 想把系统跑起来 |
+| **[BUILD_AND_RUN.md](BUILD_AND_RUN.md)** | 编译、启动顺序、端口、打实施包、排障 | 快速开始不够用时 |
 | **[FILES.md](FILES.md)** | **全系统每个目录/文件是干什么的** + 数据流 + 改动铁律 | 第一次接手、找不到某个功能在哪 |
+| **[DIAGNOSIS.md](DIAGNOSIS.md)** | ★诊断逻辑总说明★：五层各判什么、判不出来时说什么、**哪些标定过哪些没有**、改一个数会牵动什么 | 想知道系统到底怎么下结论 |
 | **[ALGORITHM.md](ALGORITHM.md)** | **诊断怎么判**：召回优先闸门 / 趋势判别 / 三比值 / D-S，含★哪些已验证哪些是占位★ | 要改诊断逻辑或标定参数 |
 | **[ALERT_CODES.md](ALERT_CODES.md)** | 装置级**报警**双掩码位定义（边↔中心契约）、SOE 事件解码 | 做中心消费端、查报警含义 |
 | **[edge_web/README.md](edge_web/README.md)** | 边缘 Web **独立进程**：为什么拆、快照/套接字两条通道、依赖方向、排障 | 改界面、查"采集器未运行"、改进程拓扑 |
@@ -25,11 +165,7 @@
 > ★**报警**（装置级越限，`stack.json` 的 `alert_limits`）与**诊断**（IEC 60599 三比值，
 > `config/dga_params.json`）是两回事，别混——见 ALGORITHM.md 第 10 节。
 
-## 想直接把系统跑起来？
-
-本文档讲的是**模型骨架**。若要跑完整的在线监测系统（模拟数据 → 采集 → 诊断 →
-Web 页面），看 **[BUILD_AND_RUN.md](BUILD_AND_RUN.md)**：编译、启动顺序、端口、
-打实施包、排障。
+## 仓库结构
 
 ```
 本仓库已按边缘/中心拆分
@@ -65,7 +201,16 @@ edge_diagnose/
 └── pipeline/{storage,service,snapshot_runner,diagnosis_main}.py
 ```
 
-## 安装
+---
+
+# 任务2.2 多源信息融合诊断模型（中心侧，★尚未接线★）
+
+以下是课题2任务2.2（D-S证据理论 / 贝叶斯网络 / Transformer / GNN 两级融合）的
+可运行代码骨架，**不是最终产品代码，也还没有接进上面那条在跑的链路**。核心设计
+目标：把所有需要专家知识或实测数据标定的部分都做成显式参数，结构和接口先跑通，
+具体数值后续补。
+
+## 安装（★只有中心侧要装★）
 
 ```bash
 pip install -r center_diagnose/requirements.txt --break-system-packages
@@ -76,10 +221,11 @@ pip install -r center_diagnose/requirements.txt --break-system-packages
 > （`edge_diagnose/models/recall_first_triage.py`，纯标准库），实际只需要 `numpy`——导入链上
 > 用得到，判别逻辑本身一行都不用。详见 BUILD_AND_RUN.md §2.3。
 
-## 快速验证（demo数值已填好，可直接运行完整测试）
+## 快速验证：五个模块单独跑
 
 `config/dga_params.json` 里的阈值/判据表已经填入
-**演示用途的demo数值**（详见文件内注释），可以直接跑通端到端流程：
+**演示用途的demo数值**（详见文件内注释），可以直接跑通端到端流程。
+前两个不依赖 IEC 60599 判据表（只验网络结构写没写错），后三个要先填好判据表：
 
 ```bash
 python -m center_diagnose.models.transformer_model
@@ -138,23 +284,6 @@ python center_diagnose/tests/test_pipeline.py
    - `TransformerConfig` / `GNNConfig` 里的超参数（窗口长度、特征通道数、
      类别数等），需要和实际接入的数据规模、故障标签体系对齐
 
-## 快速验证（当前占位数值下即可运行）
-
-以下两个模块不依赖 IEC 60599 表格，装好依赖后可以直接跑通，用来确认网络结构
-没有写错：
-
-```bash
-python -m center_diagnose.models.transformer_model
-python -m center_diagnose.models.gnn_model
-```
-
-以下模块需要先填好 `config/dga_params.json` 里的阈值和判据表：
-
-```bash
-python -m shared.ds_evidence
-python -m center_diagnose.models.bayesian_network
-python -m center_diagnose.models.fusion
-```
 
 ## 关于模型权重
 
