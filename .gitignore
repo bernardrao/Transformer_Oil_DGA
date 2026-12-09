@@ -63,6 +63,10 @@ third_party/openssl-src/util/shlib_wrap.sh
 # 这样 clone 下来不必先装 automake 才能编）
 third_party/libmodbus-src/autom4te.cache/
 
+# ── 临时目录：搬运用的包（如 docker save 出来的 mqtt.tgz）放这里，不入库 ──
+# ★只锚定仓库根的 /tmp/★：不写成 tmp/ —— 那会连子目录里同名的目录也一起忽略。
+/tmp/
+
 # ── 凭据：一个字节都不许进仓库 ──────────────────────────────────────────────
 # ★真凭据在 /etc/dga/*.env，一服务一文件、chmod 600、永不合并★
 # （systemd 的 EnvironmentFile 后写的同名变量会覆盖先写的，合并即越权）。
