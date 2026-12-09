@@ -119,9 +119,21 @@ def _rates(dev_identity) -> Dict[str, Any]:
         # ★声明式不可用★：说清为什么，不要返回一堆空窗口伪装成"都没超标"
         return {"available": False, "reason": f"速率阈值配置读不出来：{e}"}
 
-    store = _ReadOnlyStore(db.connection())
-    ev = RB.evaluate_device(store, tuple(dev_identity), cfg)
-    return ev
+    con = db.connection()
+    try:
+        # ★gas_baseline 是留存定时器第一次跑时才建的表★，只读连接建不了它。
+        # 新装的盒子在第一次触发前没有这张表，evaluate_device 会抛
+        # "no such table" 让整页 500。缺表 = 还没有任何基线 = "不可判"，
+        # 不是"没超标"，也不是服务器错误 —— 如实说明并告知何时会有。
+        has = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                          "AND name='gas_baseline'").fetchone()
+        if not has:
+            return {"available": False,
+                    "reason": "速率基线表尚未建立（留存定时器 dga-rate-baseline 还没跑过）；"
+                              "此前速率判据不可判，不代表没超标"}
+        return RB.evaluate_device(_ReadOnlyStore(con), tuple(dev_identity), cfg)
+    finally:
+        con.close()
 
 
 @bp.get("/api/diag")
