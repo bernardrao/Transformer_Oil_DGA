@@ -32,12 +32,18 @@ build/
 third_party/build/
 third_party/install/
 
-# openssl 曾在源码树里**就地编译过**（2026-07-20），留下 775 个产物。
-# ★这些是 x86-64 且本机专属的★：生成的汇编、configdata.pm、opensslconf.h 都钉死
-# 了本机的架构与路径。提上去之后，别的机器 clone 下来，bootstrap 的「文件在就跳过」
-# 判据会认为它们已经就绪而不再重新生成 —— 在 ARM 机上就是拿 x86 汇编去编，
-# 且不会有任何一句报错说「这是别人机器的配置」。
-# 离线编译不受影响：重新生成只要 perl（apt 清单里有），不走网络。
+# openssl 曾在源码树里**就地编译过**（2026-07-20），留下 775 个产物
+# （生成的 x86-64 汇编、configdata.pm、opensslconf.h、4.3MB 的 apps/openssl）。
+#
+# ★它们是 2026-08-03 那次改动之前的遗留，现在的 bootstrap 不会用到★：
+# openssl 是唯一没有树外构建的依赖，所以 bootstrap.sh 现在把 openssl-src
+# **复制一份到构建树**（$IC_TP_BUILD/openssl-src）再编，就是为了让源码树
+# 「一个编译产物都不落」（见 bootstrap.sh 的 openssl 段注释）。跳过判据也不是
+# 「源码在不在」，而是 $IC_TP_INSTALL/openssl/lib/libssl.a 这个**产物**在不在。
+#
+# 所以排除它们不是怕别的机器误用，是因为它们本来就不该存在：
+# 留在 git 里会让这棵树与 BUILD_AND_RUN.md:38「★不含任何編譯產物★」长期打架，
+# 下一个人看到就会去琢磨「到底哪份 openssl 才是真在编的那份」。
 third_party/openssl-src/Makefile
 third_party/openssl-src/configdata.pm
 third_party/openssl-src/*.pc
