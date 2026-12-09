@@ -759,16 +759,28 @@ db_users() {    # 建两个最小权限账号 + 写凭据文件
             _info "$u 已存在，不动它的口令"
         else
             pw=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
-            _di_sql "CREATE USER IF NOT EXISTS $u IDENTIFIED WITH plaintext_password BY '$pw'" >/dev/null \
-                || { _die "建账号 $u 失败"; return 1; }
+            local cerr
+            if ! cerr=$(_di_sql "CREATE USER IF NOT EXISTS $u IDENTIFIED WITH plaintext_password BY '$pw'"); then
+                _die "建账号 $u 失败"
+                # ★把库的原话打出来★ 原来这里是 >/dev/null，只剩一句"失败"，
+                # 看不出是没权限、语法不认还是账号由配置文件管。
+                # 口令不能进输出：库有时会把整条语句回显在报错里，所以先抹掉。
+                printf '    库返回：%s\n' "$(printf '%s' "$cerr" | sed "s/$pw/******/g" | head -c 400)" >&2
+                _warn "  常见原因：① 管理员 $DI_ADMIN_USER 没有账号管理权限（GRANT ACCESS MANAGEMENT / access_management）"
+                _warn "            ② 账号由 users.xml 一类配置文件管理，不能用 SQL 建"
+                _warn "  处理：换一个有账号管理权限的 DI_ADMIN_USER，或手工建两个账号，"
+                _warn "        把口令写进 $IC_CRED_DIR/center-{sink,web}.env（DI_USER=/DI_PASSWORD=，600）后跳过本步"
+                return 1
+            fi
             # 口令只往 600 的凭据文件里写，★不打印、不进日志★
             { echo "# $u 的 DI 库凭据（chmod 600，★绝不入库★）"
               echo "DI_USER=$u"; echo "DI_PASSWORD=$pw"; } | sudo tee "$f" >/dev/null
             sudo chmod 600 "$f"
             _info "$u 已建，口令写入 $f（600）"
         fi
-        _di_sql "GRANT $grants ON $target.* TO $u" >/dev/null \
-            || _warn "给 $u 授权失败（可能已经有了）"
+        local gerr
+        gerr=$(_di_sql "GRANT $grants ON $target.* TO $u") \
+            || _warn "给 $u 授权失败：$(printf '%s' "$gerr" | head -c 200)"
     done
     _warn "★一个服务一份 env，绝不合并★ systemd 的 EnvironmentFile 后写的同名变量会覆盖先写的"
 }
