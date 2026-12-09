@@ -266,6 +266,32 @@ def main():
     chk(rc != 0 and "tourx" in out,
         f"IC_DGA_SCENARIO 拼错时 install_units 当场失败（rc={rc}）")
 
+    # ═══════════════════════════════════════════════════════════════════
+    hdr("⑩ DI 库连接配置文件（★口令原样、环境变量优先、不认识的键不吞★）")
+    cf = os.path.join(tempfile.mkdtemp(prefix="install_check_conf_"), "di.env")
+    with open(cf, "w", encoding="utf-8") as f:
+        f.write("# c\nDI_URL=http://h:1\nDI_ADMIN_USER = adm\n"
+                "DI_ADMIN_PASSWORD=\"p$a`id`w'd\"\nBOGUS=1\n")
+    os.chmod(cf, 0o600)
+    # ★用标记框住取值★ sh() 把 stderr 的警告也并进了 out，直接取最后一行会混进警告
+    rc, out = sh('printf "<<%s|%s|%s>>" "$DI_URL" "$DI_ADMIN_USER" "$DI_ADMIN_PASSWORD"',
+                 env={"DI_CONF": cf, "DI_URL": "", "DI_ADMIN_USER": "",
+                      "DI_ADMIN_PASSWORD": ""})
+    m = re.search(r"<<(.*?)>>", out, re.S)
+    last = m.group(1) if m else ""
+    chk(last == "http://h:1|adm|p$a`id`w'd",
+        f"文件值被读到，口令含 $ 与反引号原样保留（得到 {last!r}）")
+    chk("BOGUS" in out, "不认识的键会出声警告，而不是静默吞掉")
+    rc, out = sh('printf "<<%s>>" "$DI_URL"', env={"DI_CONF": cf, "DI_URL": "http://env:2"})
+    chk("<<http://env:2>>" in out, "环境变量优先于配置文件")
+    rc, out = sh('printf "<<%s>>" "$DI_URL"', env={"DI_CONF": cf + ".none", "DI_URL": ""})
+    chk("<<http://localhost:8123>>" in out,
+        "没有配置文件时回落到内置默认，不报错")
+    # 配置文件是管理员凭据：任何 .service 模板都不许 EnvironmentFile 它
+    bad = [f for f in templates
+           if "di-admin" in open(os.path.join(TPL_DIR, f), encoding="utf-8").read()]
+    chk(not bad, f"没有 systemd 模板读取管理员配置（违规：{bad}）")
+
     print("\n" + "=" * 74)
     print(f"通过 {_pass} / 失败 {_fail}")
     print("=" * 74)

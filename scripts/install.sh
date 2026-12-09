@@ -99,7 +99,7 @@ deps_system() {   # 系统包（bootstrap.sh 自己也会装，单独跑用于�
     sudo apt-get update -qq || _warn "apt-get update 有源失败，用缓存索引继续"
     sudo apt-get install -y --no-install-recommends \
         build-essential cmake git wget curl ca-certificates unzip perl \
-        pkg-config gcc-9 g++-9 autoconf libtool python3 python3-pip \
+        pkg-config gcc-9 g++-9 autoconf automake libtool python3 python3-pip \
         || _warn "有包没装上：若已存在可忽略，否则手动装"
 }
 
@@ -531,6 +531,48 @@ verify() {
 #   这里只做三件事：连上去、建表、建最小权限账号。所以全程只走 HTTP，
 #   ★不调用任何客户端二进制★ —— fork 版的客户端叫什么名字我们不该假设。
 
+#: ── 配置文件：$DI_CONF（默认 $IC_CRED_DIR/di-admin.env）──────────────────────
+#: 内容就是 KEY=VALUE 几行（DI_URL / DI_ADMIN_USER / DI_ADMIN_PASSWORD /
+#: DI_DB_NAME / DI_SINK_USER / DI_WEB_USER），模板见 `install.sh init_config`。
+#: ★优先级：环境变量 > 配置文件 > 内置默认★ 临时改一次不必动文件。
+#: ★不用 source 去读★：配置文件是人手写的，被当成 shell 执行的话，
+#:   口令里带个 `$` 或反引号就会被展开/执行；这里只按行解析、只认白名单键。
+#: ★这份是"管理员"凭据，与 center-{sink,web}.env 是两码事★：
+#:   那两份是服务运行时用的最小权限账号，systemd 会读；本文件只给装机脚本读，
+#:   ★任何 .service 模板都不许 EnvironmentFile 它★（否则服务拿到管理员权限）。
+DI_CONF="${DI_CONF:-$IC_CRED_DIR/di-admin.env}"
+_DI_CONF_KEYS="DI_URL DI_ADMIN_USER DI_ADMIN_PASSWORD DI_DB_NAME DI_SINK_USER DI_WEB_USER"
+_load_di_conf() {
+    [ -r "$DI_CONF" ] || return 0
+    # ★权限不对要出声，不拦★：拦了会让"能用的演示"因为一个 chmod 起不来，
+    # 但管理员口令躺在 644 的文件里，该让人知道。
+    local mode; mode=$(stat -c '%a' "$DI_CONF" 2>/dev/null)
+    case "$mode" in
+        600|400) ;;
+        *) echo -e "${_Y}[WARN]${_N}  $DI_CONF 权限是 $mode，含管理员口令应为 600：sudo chmod 600 $DI_CONF" >&2 ;;
+    esac
+    local line k v
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        case "$line" in ''|'#'*) continue ;; esac
+        k="${line%%=*}"; v="${line#*=}"
+        k="${k//[[:space:]]/}"
+        case " $_DI_CONF_KEYS " in *" $k "*) ;; *)
+            echo -e "${_Y}[WARN]${_N}  $DI_CONF 里有不认识的键 '$k'，已忽略（认：$_DI_CONF_KEYS）" >&2
+            continue ;; esac
+        # 首尾空白去掉（`KEY = value` 的写法）；引号里的空白留着
+        v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+        # 去掉成对的外层引号；其余原样，不做任何展开
+        case "$v" in
+            \"*\") v="${v#\"}"; v="${v%\"}" ;;
+            \'*\') v="${v#\'}"; v="${v%\'}" ;;
+        esac
+        # ★环境变量已给就不覆盖★
+        [ -z "${!k:-}" ] && printf -v "$k" '%s' "$v"
+    done < "$DI_CONF"
+}
+_load_di_conf
+
 #: DI 库连接参数（★只在本组函数内用★，与 stack.sh 的 IC_DI_* 同名同义）
 DI_URL="${DI_URL:-${IC_DI_URL:-http://localhost:8123}}"
 #: 管理员账号 —— 建库建表建账号要它。演示环境常是 default。
@@ -580,6 +622,40 @@ _di_sql() {
     # ★库把错误也用 200 返回过★，所以不能只看 curl 的退出码
     case "$out" in *"DB::Exception"*|*"Code: "*) return 1 ;; esac
     return 0
+}
+
+init_config() {   # 生成 DI 库连接配置模板（不覆盖已有文件）
+    _step "DI 库连接配置 → $DI_CONF"
+    if [ -e "$DI_CONF" ]; then
+        _info "已存在，不覆盖：$DI_CONF（想重来请先自己删掉）"
+        return 0
+    fi
+    sudo mkdir -p "$(dirname "$DI_CONF")" || return 1
+    # ★口令留空，不填占位词★ 填个 changeme 之类的，没改就会被当成真口令去登录，
+    # 失败原因是"认证失败"而不是"你没填"。
+    sudo tee "$DI_CONF" >/dev/null <<'EOF'
+# DI 库连接参数（装机脚本 install.sh 读；★管理员凭据，chmod 600，不入库★）
+# 优先级：环境变量 > 本文件 > 内置默认。只认 KEY=VALUE，不做 shell 展开。
+# ★服务运行时用的是 center-sink.env / center-web.env，与本文件无关，也不许互相合并★
+DI_URL=http://localhost:8123
+DI_ADMIN_USER=default
+DI_ADMIN_PASSWORD=
+# DI_DB_NAME=center
+# DI_SINK_USER=center_sink
+# DI_WEB_USER=center_web
+EOF
+    sudo chmod 600 "$DI_CONF"
+    _info "已生成模板（600）。填好 DI_URL / DI_ADMIN_PASSWORD 后：bash $0 show_config 核对，bash $0 preflight 自检"
+}
+
+show_config() {   # 打出生效的连接参数及来源（口令不打印）
+    _step "DI 库连接参数（生效值）"
+    echo "    配置文件   $DI_CONF  $([ -r "$DI_CONF" ] && echo 已读到 || echo ★没有这个文件★)"
+    echo "    DI_URL            $DI_URL"
+    echo "    DI_ADMIN_USER     $DI_ADMIN_USER"
+    echo "    DI_ADMIN_PASSWORD $([ -n "$DI_ADMIN_PASSWORD" ] && echo "已设（${#DI_ADMIN_PASSWORD} 个字符）" || echo ★未设★)"
+    echo "    DI_DB_NAME        $DI_DB_NAME"
+    echo "    DI_SINK_USER      $DI_SINK_USER    DI_WEB_USER $DI_WEB_USER"
 }
 
 db_check() {    # DI 库通不通 + 什么版本
@@ -745,6 +821,12 @@ preflight() {   # ★在那 25 分钟的编译之前，先把能挡路的全查�
     _chk "gcc-9（bootstrap 里是硬指定，不是建议）" command -v gcc-9
     _chk "g++-9"            command -v g++-9
     _chk "cmake"            command -v cmake
+    # ★libmodbus 的 configure 是现场 autoreconf 生成的★ 缺 automake（aclocal 在它里面）
+    # 会一路编到第 5 个依赖才炸："aclocal: not found"。而 bootstrap 里
+    # apt-get install 失败只是 warn，所以前面 4 个依赖照常编完、白等十几分钟。
+    _chk "automake（aclocal）" command -v aclocal
+    _chk "autoconf（autoreconf）" command -v autoreconf
+    _chk "libtool"          command -v libtoolize
     _chk "python3"          command -v python3
     _chk "docker（broker 要用）" command -v docker
     _chk "DI 库 /ping"      bash -c "curl -s --max-time 5 '$DI_URL/ping' | grep -q Ok"
@@ -770,7 +852,7 @@ preflight() {   # ★在那 25 分钟的编译之前，先把能挡路的全查�
     echo
     if [ "$bad" -gt 0 ]; then
         _die "有 $bad 项不满足：${miss[*]}"
-        _warn "  gcc-9 / cmake / docker 缺 → bash $0 deps_system"
+        _warn "  gcc-9 / cmake / automake / docker 缺 → bash $0 deps_system"
         _warn "  DI 库连不上          → 先把库装好起好（本脚本不装库）"
         return 1
     fi
@@ -948,6 +1030,8 @@ list() {
 
   安装
     setup_run [--force]    运行目录 + stack.json 的四处绝对路径
+    init_config            生成 DI 库连接配置模板 $DI_CONF（管理员凭据，600）
+    show_config            打出生效的连接参数与来源（口令不打印）
     install_credentials    中心侧 DI 库 凭据 → /etc/dga/center-{sink,web}.env
                            （各 chmod 600，★不入库、一服务一文件绝不合并★）
     install_units  [组…]   渲染 systemd 单元模板并安装（默认 edge timers）

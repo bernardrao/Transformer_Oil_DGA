@@ -60,7 +60,7 @@ step "1/10  安装系统依赖"
 sudo apt-get update -qq || warn "apt-get update 有源失败，使用缓存索引继续"
 sudo apt-get install -y --no-install-recommends \
     build-essential cmake git wget curl ca-certificates unzip perl \
-    pkg-config gcc-9 g++-9 autoconf libtool python3 \
+    pkg-config gcc-9 g++-9 autoconf automake libtool python3 \
     || warn "apt-get install 失败：若所需工具已安装可忽略，否则请手动安装"
 # 不安装 libssl-dev：所有组件以 NO-SSL 模式编译
 

@@ -99,6 +99,25 @@ bash scripts/install.sh demo_purge      # 清理：整库 DROP + 删边缘库 + 
 → broker_image → install_units → migrate_credentials → enable_units → status`。
 每一步也都能单独跑，`bash scripts/install.sh list` 列全部。
 
+### 连接参数放配置文件（不用每次 export）
+
+```bash
+bash scripts/install.sh init_config     # 生成 /etc/dga/di-admin.env 模板（600，口令留空）
+sudo $EDITOR /etc/dga/di-admin.env      # 填 DI_URL / DI_ADMIN_USER / DI_ADMIN_PASSWORD
+bash scripts/install.sh show_config     # 核对生效值与来源（口令只显示"已设 N 个字符"）
+```
+
+**优先级：环境变量 > 配置文件 > 内置默认**，临时改一次不必动文件。认 6 个键：
+`DI_URL` `DI_ADMIN_USER` `DI_ADMIN_PASSWORD` `DI_DB_NAME` `DI_SINK_USER` `DI_WEB_USER`。
+换路径用 `DI_CONF=/path/x.env`。
+
+- **只按行解析，不 `source`**：口令里带 `$` 或反引号不会被展开、更不会被执行；
+  不认识的键会出声警告而不是静默吞掉。
+- **这是管理员凭据，与 `center-sink.env` / `center-web.env` 是两码事**：
+  那两份是服务运行时用的最小权限账号，systemd 会读；本文件只给装机脚本读，
+  **任何 `.service` 模板都不许 `EnvironmentFile` 它**（`install_check` ⑩ 钉着）。
+- 权限不是 600 会告警但不拦；`*.env` 已在 `.gitignore`，不会被推上去。
+
 **★它不装两样东西★**：**DI 库本身**和 **docker 本身**。这两样请提前准备好 ——
 装库涉及磁盘规划和版本选择，不该由一个部署脚本替你决定。
 
