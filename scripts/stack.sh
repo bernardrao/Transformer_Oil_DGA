@@ -187,8 +187,17 @@ cmd_status(){
   #: ★DI 库的 systemd 单元名可覆盖★ 本机是 fork，单元叫 skd-server，
   #: 而同名的 clickhouse-server.service 也还在（enabled 但不是占着 8123 的那个）。
   #: 写死任何一个都会在另一类机器上报假"down"，所以留个 IC_DI_UNIT 给现场覆盖。
-  printf "  %-24s %-20s %s\n" "$IC_DI_UNIT" \
-     "$([ "$(systemctl is-active "$IC_DI_UNIT")" = active ] && ok active || bad down)" "$(warn 'DI 库·公共服务')"
+  #: ★库可能根本没做成 systemd 服务（手工起的进程）★ 那时 systemctl 一定说 inactive，
+  #: 显示成 down 就是假象 —— 库明明在，页面也连得上。所以单元不存在时，
+  #: 改按 /ping 判断，并写明"没有单元"。（/ping 只证明库在，不证明账号能登录 ——
+  #: 账号那一层看下面 ⑤ 中心节的行数。）
+  if systemctl cat "$IC_DI_UNIT" >/dev/null 2>&1; then
+    printf "  %-24s %-20s %s\n" "$IC_DI_UNIT" \
+       "$([ "$(systemctl is-active "$IC_DI_UNIT")" = active ] && ok active || bad down)" "$(warn 'DI 库·公共服务')"
+  else
+    printf "  %-24s %-20s %s\n" "DI 库（无 systemd 单元）" \
+       "$(curl -s --max-time 3 "$IC_DI_URL/ping" | grep -q Ok && ok '/ping Ok' || bad '/ping 不通')" "$(warn "$IC_DI_URL")"
+  fi
 
   # ★定时任务必须和常驻服务一起看★ 常驻服务倒了，界面立刻空白；
   # 定时任务没装，界面一切正常，只是那条判据从此再没运行过 —— 没有症状的漏报通道。
@@ -206,7 +215,7 @@ cmd_status(){
   for pp in "15638:sim-61850   模拟数据源" "15680:edge-web     边缘 HMI" \
             "15681:adv-edge-web 边缘高级版" \
             "15690:center-web   中心看板" "15631:mqtt         北向 broker" \
-            "8123:DI 库 中心库"; do
+            "$(printf %s "${IC_DI_URL##*:}" | tr -dc 0-9):DI 库 中心库"; do
     p=${pp%%:*}; n=${pp##*:}
     if ss -ltn 2>/dev/null | grep -q ":$p "; then printf "  %-6s %s  %s\n" "$p" "$(ok '监听中')" "$n"
     else printf "  %-6s %s  %s\n" "$p" "$(bad '未监听')" "$n"; fi

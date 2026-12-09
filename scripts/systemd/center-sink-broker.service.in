@@ -1,8 +1,12 @@
 [Unit]
 Description=center_sink MQTT broker（mosquitto，docker 容器 ic_mqtt）
 # ★本机 docker 是 snap 版★（deb 的 docker.service 是 failed 的空壳，别依赖它）
-After=network-online.target snap.docker.dockerd.service
-Requires=snap.docker.dockerd.service
+# ★不能写 Requires=某一个具体的 docker 单元名★ 原来写死 snap.docker.dockerd.service，
+# 而 apt 装的 docker 叫 docker.service：依赖的单元不存在时，本单元会**直接启动失败**，
+# 且很安静（enable 照样成功、status 只是 inactive）。
+# After= 对不存在的单元是忽略的，所以两个名字都列；docker 没就绪时 ExecStart
+# 会失败，由 Restart=always 重试到它起来为止。
+After=network-online.target docker.service snap.docker.dockerd.service
 Wants=network-online.target
 StartLimitIntervalSec=0
 

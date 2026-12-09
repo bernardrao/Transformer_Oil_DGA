@@ -358,6 +358,14 @@ def main():
         "IC_UNIT_DIR": os.path.join(tmp2, "u3"), "IC_CRED_DIR": os.path.join(tmp2, "c")})
     chk(rc != 0, "DI_URL 里带 user:pass@ 时拒绝渲染（单元文件是 644，不许有口令）")
     st = open(os.path.join(_ROOT, "scripts", "stack.sh"), encoding="utf-8").read()
+    bt = open(os.path.join(TPL_DIR, "center-sink-broker.service.in"), encoding="utf-8").read()
+    chk(not re.search(r"^Requires=.*docker", bt, re.M),
+        "broker 单元不 Requires 具体的 docker 单元名（snap 与 apt 的名字不同，"
+        "依赖不存在的单元会直接起不来且很安静）")
+    chk('"8123:DI' not in st,
+        "stack.sh 的端口表不写死 8123（库可能在别的端口，如 15628）")
+    chk("systemctl cat \"$IC_DI_UNIT\"" in st,
+        "stack.sh 对没有 systemd 单元的库按 /ping 判断，不报假 down")
     chk("center-web.env" in st and "di-admin.env" in st,
         "stack.sh 的库地址/账号取自配置文件与只读账号 center-web.env，不再要求手工 export")
 
