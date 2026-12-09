@@ -1,7 +1,7 @@
 """result_uploader.py — 诊断结论北向上送（TODO P1 · C）
 
 把边缘的 `diagnosis` / `review_event` 经 MQTT 回传中心，由 center_sink 消费入
-ClickHouse。**只读这两张表 + 只写 upload_cursor**，不碰任何诊断逻辑。
+DI 库。**只读这两张表 + 只写 upload_cursor**，不碰任何诊断逻辑。
 
 ★可靠性做法与 C++ 侧 mqtt_publisher::doReplay 完全一致（有意对齐）★
     · 两张表都是**严格追加式**（insert_diagnosis / open_review / acknowledge 都只 INSERT，

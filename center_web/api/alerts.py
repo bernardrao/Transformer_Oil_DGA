@@ -7,7 +7,7 @@ api/alerts.py — 报警事件（SOE）后端  ↔  frontend/src/pages/alerts/in
 
 ★永远分页、永远限时间窗★——**没有"全部事件"这个接口**。
 demo 数据里单台六天就有 16,296 条（锯齿波反复穿阈值）；3000 台真机上，
-一个不限量的事件列表会在第一天把浏览器和 ClickHouse 一起拖死。
+一个不限量的事件列表会在第一天把浏览器和 DI 库 一起拖死。
 
 ★这是本模块唯一随历史增长的查询★
 其余端点的读取行数都等于"台数"，只有这条按**时间窗**扫。触发线
@@ -16,7 +16,7 @@ demo 数据里单台六天就有 16,296 条（锯齿波反复穿阈值）；3000
 """
 from flask import request
 
-from ..common.db import CH_DB, clamp, run, where_company
+from ..common.db import DI_DB, clamp, run, where_company
 from ..common.route import api, page_blueprint
 from ..common.scope import scope_company
 
@@ -32,13 +32,13 @@ bp = page_blueprint("alerts")
 #: ★非对称，而且必须非对称★：置位当拍立即透出（延迟任何一次进入报警都是漏报方向），
 #: 只有复位要等。所以这个常数调大调小都不会漏报，只会让"恢复正常"晚几拍显示。
 #:
-#: ★按"拍"不按"秒"★ ClickHouse 21.8 的 RANGE+INTERVAL 帧对 DateTime64 未实现
+#: ★按"拍"不按"秒"★ DI 库 21.8 的 RANGE+INTERVAL 帧对 DateTime64 未实现
 #: （实测报错），只能 ROWS —— 而这恰好是对的：真机色谱可能一小时一拍，定成
 #: "5 分钟"在那种节奏下等于一拍就放行、完全不过滤。"连续 N 拍正常"在任何采样
 #: 节奏下都是同一句话。N=5 的依据：T2 的"连续未置位"游程实测只有 2/3 拍两种，
 #: N=4 就够跨过去，取 5 留一拍余量。
 #:
-#: ★这个数在 `center_sink/clickhouse/schema.sql` 的 alert_events 视图里还有一份★
+#: ★这个数在 `center_sink/di/schema.sql` 的 alert_events 视图里还有一份★
 #: （SQL 里没法 import 常量）。两处不一致 = 页面与人工排查各讲一个故事，
 #: 由 `center_web/test/soe_debounce_check.py` 逐字比对守着。
 SOE_HOLD_SAMPLES = 5
@@ -102,7 +102,7 @@ def alert_events():
                        -- 会把 bit1 悄悄丢掉。
                        groupBitOr(event_warn)  OVER h AS event_warn,
                        groupBitOr(event_alarm) OVER h AS event_alarm
-                FROM {CH_DB}.readings
+                FROM {DI_DB}.readings
                 WHERE {where} AND ts > now() - INTERVAL {hours + 1} HOUR
                 WINDOW h AS (PARTITION BY company_id, station_id, transformer_id
                              ORDER BY ts ASC

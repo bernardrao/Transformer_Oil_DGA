@@ -63,7 +63,7 @@ cd /projects/91/transformer/algorithm
 ./scripts/stack.sh            # 全貌：8 個服務 + 端口 + ★數據流每一跳是否在漲★ + 頁面自檢
 ./scripts/stack.sh start      # 按依賴順序拉起（冪等）
 ./scripts/stack.sh test       # 全部回歸：C++ 純函數 / Python 診斷 / 前端渲染
-./scripts/stack.sh stop       # 逆序停止（★不動 ClickHouse★，那是本機公共服務）
+./scripts/stack.sh stop       # 逆序停止（★不動 DI 库★，那是本機公共服務）
 ./scripts/stack.sh logs edge-web
 ```
 
@@ -71,7 +71,7 @@ cd /projects/91/transformer/algorithm
 
 ```bash
 IC_OUT=/opt/dga/out ./scripts/stack.sh status          # 換產物樹
-IC_CH_USER=center_web IC_CH_PASSWORD=… ./scripts/stack.sh status   # 用只讀賬號查中心庫
+IC_DI_USER=center_web IC_DI_PASSWORD=… ./scripts/stack.sh status   # 用只讀賬號查中心庫
 ```
 
 `status` 第一段就把解析後的 `IC_SRC/IC_OUT/IC_RUN/IC_DB` 打出來並標明邊緣庫在不在
@@ -145,7 +145,7 @@ IC_SRC=/opt/dga/src IC_OUT=/opt/dga/out bash scripts/install.sh all_edge
 ### 2.0.5 ★離線編譯：把依賴源碼一起帶過去★
 
 `bootstrap.sh` 每一步都是「文件在就跳過，不在就 wget」。所以只要先把源碼放進
-`$IC_OUT/third_party`,整個拉取階段一步都不走網絡 —— 內網機、網絡差的現場機都能編。
+`$IC_TP`(默認 `$IC_SRC/third_party`),整個拉取階段一步都不走網絡 —— 內網機、網絡差的現場機都能編。
 
 ```bash
 # 【有網、已經編過的那台】打包（約 25 MB）
@@ -157,7 +157,8 @@ bash scripts/install.sh vendor_unpack /path/to/third_party-src.tar.gz
 bash scripts/install.sh build_collector
 ```
 
-★源碼放 `$IC_OUT/third_party`,編譯產物也全在 `$IC_OUT` 之下,源碼樹一個字節不碰★
+★依賴源碼在**源碼樹** `$IC_SRC/third_party`(= `install.sh` 的 `IC_TP`),
+編譯產物全在 `$IC_OUT` 之下 —— 2026-08-03 起 openssl 也是**複製到構建樹**再編的★
 
 **★包裡絕不含 `third_party/install/`★** —— bootstrap 的跳過判據不是「源碼在不在」,
 而是**編譯產物在不在**(`[[ ! -f "$TP_INSTALL/openssl/lib/libssl.a" ]]`)。帶上它的話,
@@ -191,7 +192,8 @@ libstdc++/libgcc/libc/libm 這些系統庫。★openssl 那步也過了★ —�
 ```bash
 cd /projects/91/transformer/algorithm/edge_collector
 
-IC_TP_DIR=/projects/91_transformer_algorithm/third_party \
+# ★依賴源碼在**源碼樹**★（= install.sh 的 IC_TP，默認 $IC_SRC/third_party）
+IC_TP_DIR=/projects/91/transformer/algorithm/third_party \
 IC_BUILD_DIR=/projects/91_transformer_algorithm/build \
 bash scripts/bootstrap.sh
 ```
@@ -217,7 +219,8 @@ bash scripts/bootstrap.sh
 ```bash
 cd /projects/91/transformer/algorithm/edge_datasource
 
-IC_TP_DIR=/projects/91_transformer_algorithm/third_party \
+# ★依賴源碼在**源碼樹**★（= install.sh 的 IC_TP，默認 $IC_SRC/third_party）
+IC_TP_DIR=/projects/91/transformer/algorithm/third_party \
 IC_BUILD_DIR=/projects/91_transformer_algorithm/build \
 bash scripts/build.sh
 ```
@@ -294,10 +297,10 @@ bash scripts/install.sh enable_units  edge timers
 | `center` | MQTT broker / 入庫消費端 / 中心看板 |
 | `timers` | 速率判據 + 庫維護兩個定時任務 |
 
-★中心側默認不啟用★:邊緣機裝上 `center-*` 只會得到三個連不上 ClickHouse 的
+★中心側默認不啟用★:邊緣機裝上 `center-*` 只會得到三個連不上 DI 库 的
 服務,日誌裡刷認證失敗 —— 噪聲會淹掉真問題。
 
-### ★ClickHouse 憑據不在倉庫裡★
+### ★DI 库 憑據不在倉庫裡★
 
 `center-sink-consumer` 與 `center-web` 用的是**兩個不同的**最小權限賬號
 (前者可寫,後者只讀)。模板裡**一行憑據都沒有**,連佔位符都沒留 ——
@@ -550,7 +553,7 @@ for p in $(pgrep -f "build/dga_61850_server");     do kill $p; done
 | **15680** | Web(★由 `edge_web_server` 監聽,採集器 0 個監聽端口★) | `stack.json` 的 `web.port`;改完重啟 **edge-web** |
 | **15631** | MQTT(中心側) | `stack.json` + 中心側 broker |
 | **15690** | 中心 Web(`center-web.service`,★只讀★) | 環境變量 `CENTER_WEB_PORT`;見 `center_web/README.md` |
-| **8123** | ClickHouse HTTP(中心側) | `center-web.service` / `center-sink-consumer.service` 的 `CLICKHOUSE_URL` |
+| **8123** | DI 库 HTTP(中心側) | `center-web.service` / `center-sink-consumer.service` 的 `DI_URL` |
 | (無端口) | 邊↔Web 控制通道 = Unix 套接字 `/run/industrial_collector/control.sock` | `stack.json` 的 `runtime.dir`,★兩個進程必須一致★ |
 
 15638 在 `stack.json` 裡出現**三次**(三台變壓器各一份)。只改一兩處的表現是

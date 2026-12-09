@@ -1,7 +1,7 @@
 [Unit]
-Description=center_sink history 消费端（MQTT → ClickHouse 归档 + 报警 SOE）
+Description=center_sink history 消费端（MQTT → DI 库 归档 + 报警 SOE）
 # broker 起来再起消费端；broker 没起也不致命（持久会话会重连补投）
-After=network-online.target center-sink-broker.service clickhouse-server.service
+After=network-online.target center-sink-broker.service skd-server.service
 Wants=network-online.target center-sink-broker.service
 StartLimitIntervalSec=0
 
@@ -20,8 +20,8 @@ Environment=MQTT_PORT=15631
 # 合成一个文件里两组同名变量，systemd 只留最后一组 —— 两个服务会
 # 拿到"张冠李戴"的用户名+口令，表现是 403/Authentication failed。
 EnvironmentFile=-/etc/dga/center-sink.env
-Environment=CLICKHOUSE_URL=http://localhost:8123
-Environment=CLICKHOUSE_DB=center
+Environment=DI_URL=http://localhost:8123
+Environment=DI_DB=center
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/python3 center_sink/ingest/history_consumer.py --config center_sink/ingest/bridge_map.json
 # ★崩溃自愈★ 与采集器同策略：永远重试。配合 persist-then-ack + 持久会话，

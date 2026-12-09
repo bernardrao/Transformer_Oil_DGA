@@ -7,7 +7,7 @@
  *    company 改成从会话取，所有页面一行都不用动；反过来等有了鉴权再逐页补，必漏。
  *
  * 2. ★后端出错必须显形，绝不静默停在旧数据上★
- *    ClickHouse 挂了后端返 503。空数据和"查不到"在界面上长得一样，含义却天差地别。
+ *    DI 库 挂了后端返 503。空数据和"查不到"在界面上长得一样，含义却天差地别。
  */
 import { reactive } from 'vue';
 import type { Companies } from './types.gen';

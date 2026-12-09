@@ -69,7 +69,7 @@ load_active_power  load_rate            有功 kW / 负载率 %  ★推定量★
 
 ★「负荷」那五个是推定的，不是从照片读出来的★ —— 没有那一页的截图。
 拿到实际页面后缺什么继续往下追加即可：**append 永远安全**，多留的空列在
-SQLite 里不占行空间、在 ClickHouse 里全 NULL 压缩后近乎为零。
+SQLite 里不占行空间、在 DI 库 里全 NULL 压缩后近乎为零。
 **宁可多留，不可漏留** —— 漏留的代价是现场采到了却没地方放。
 
 ### 为什么必须放进核心量而不是配置测点
@@ -95,9 +95,9 @@ SQLite 里不占行空间、在 ClickHouse 里全 NULL 压缩后近乎为零。
 | 0a | **数据源**（现场装置 / `edge_datasource/src/dga_61850_server.c`） | 没有源，后面全对也全是 NULL |
 | 0b | **采集器点表**：`edge_collector/config/stack.json` **和** `run/stack.json`（★两份都要改★） | 采集器根本不去读这个点 |
 | 1 | `edge_collector/include/cache_schema.h` `CORE_POINTS` | 边缘没有独立列，值落 `extra` |
-| 2 | `center_sink/clickhouse/schema.sql` `center.readings` | 中心无列 |
-| 3 | `center_sink/clickhouse/schema_current.sql` — **三处**：建表 DDL、MV 的 SELECT、回填 INSERT 的 SELECT | 见下方★物化视图坑★ |
-| 4 | `center_sink/clickhouse/migrate_v4_reserved.sql` 式的迁移脚本 | 线上库一列不多（建表语句是 `IF NOT EXISTS`，对已存在的表是空操作） |
+| 2 | `center_sink/di/schema.sql` `center.readings` | 中心无列 |
+| 3 | `center_sink/di/schema_current.sql` — **三处**：建表 DDL、MV 的 SELECT、回填 INSERT 的 SELECT | 见下方★物化视图坑★ |
+| 4 | `center_sink/di/migrate_v4_reserved.sql` 式的迁移脚本 | 线上库一列不多（建表语句是 `IF NOT EXISTS`，对已存在的表是空操作） |
 | 5 | `center_sink/ingest/history_consumer.py` `NUMERIC_COLS` | **边缘采到了、中心静默丢弃**：值只留在 `points_raw`，独立列恒 NULL，无任何报错 |
 | 6 | `center_web/contract.py` `_RESERVED` | 契约不认这个字段 |
 | 7 | `center_web/api/overview.py`、`api/transformer.py` 的 SELECT 列表 | API 不返回 |
@@ -112,7 +112,7 @@ SQLite 里不占行空间、在 ClickHouse 里全 NULL 压缩后近乎为零。
 和"现场没接传感器"长得一模一样。所以模拟源上**长期接着 5 个温湿度点**
 （`dga_61850_server.c::pushEnv`），等于给四跳装了个活体探针。
 
-### ★★★ 物化视图坑（ClickHouse 21.8 实测）★★★
+### ★★★ 物化视图坑（DI 库 21.8 实测）★★★
 
 物化视图的 SELECT 在**建视图那一刻**固定。给源表和目标表各 `ALTER ADD COLUMN`
 之后，视图**依然按老 SELECT 搬运**：
@@ -141,7 +141,7 @@ DROP 到 CREATE 之间的行由随后的回填补上（回填取每台最新一�
 
 ### 已落地：中心侧特征值表
 
-`center_sink/clickhouse/schema_waveform.sql` → `center.pd_features`、`center.vib_features`。
+`center_sink/di/schema_waveform.sql` → `center.pd_features`、`center.vib_features`。
 **长表**（每通道一行，带 `subsystem` + `channel_no`），不是每通道一列：通道数各子系统
 不同且会变（超声波 8 / 特高频 4 / 高频 4 / 振动 6），摊成列意味着每加一路就要改
 schema + 重建物化视图（见上面那个坑）。参考界面本来就是按通道逐个渲染的。
@@ -217,7 +217,7 @@ schema + 重建物化视图（见上面那个坑）。参考界面本来就是�
 
 - `adv_edge_web/README.md` —— 本目录现状（已接线，:15681）与已落实的纪律
 - `edge_collector/include/cache_schema.h` —— 三层列模型与 append-only 纪律
-- `center_sink/clickhouse/schema_waveform.sql` —— 两张特征值表
-- `center_sink/clickhouse/migrate_v4_reserved.sql` —— 线上库补列 + 重建物化视图
+- `center_sink/di/schema_waveform.sql` —— 两张特征值表
+- `center_sink/di/migrate_v4_reserved.sql` —— 线上库补列 + 重建物化视图
 - `center_web/README.md` —— 中心侧三条硬约束
 - `TODO.md` —— 综合评分、局放/振动采集、adv_edge_web 接线

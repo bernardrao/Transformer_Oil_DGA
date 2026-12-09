@@ -3,7 +3,7 @@
 #
 #   ./scripts/stack.sh status     全貌（默认）：8 个组件 + 数据流每一跳是否真的在动
 #   ./scripts/stack.sh start      按依赖顺序拉起全部服务（幂等，已在跑的不动）
-#   ./scripts/stack.sh stop       逆序停止（不停 ClickHouse —— 那是本机公共服务）
+#   ./scripts/stack.sh stop       逆序停止（不停 DI 库 —— 那是本机公共服务）
 #   ./scripts/stack.sh restart
 #   ./scripts/stack.sh test       跑全部回归（C++ 纯函数 / Python 诊断 / 前端渲染）
 #   ./scripts/stack.sh adopt      ★把裸 nohup 进程收编进 systemd★（一次性）
@@ -11,7 +11,7 @@
 #
 # 路径全部可覆盖（与 scripts/install.sh 同一组变量名）：
 #   IC_SRC 源码树 / IC_OUT 产物树 / IC_RUN 运行目录 / IC_DB 边缘库 / IC_BUILD
-#   IC_CH_URL / IC_CH_USER / IC_CH_PASSWORD  中心 ClickHouse
+#   IC_DI_URL / IC_DI_USER / IC_DI_PASSWORD  中心 DI 库
 #   例：IC_OUT=/opt/dga/out ./scripts/stack.sh status
 #
 # ★为什么要有这个脚本★
@@ -39,9 +39,9 @@ IC_DB="${IC_DB:-$IC_RUN/stack.db}"
 # 脚本内部沿用短名（下面几十处引用不必动）
 SRC="$IC_SRC"; RUN="$IC_RUN"; DB="$IC_DB"; BUILD="$IC_BUILD"
 
-# ── 中心库（ClickHouse）─────────────────────────────────────────────────────
+# ── 中心库（DI 库）─────────────────────────────────────────────────────
 # ★口令一个字节都不进仓库★ 用下面任一种给：
-#     export IC_CH_PASSWORD=...          # 临时
+#     export IC_DI_PASSWORD=...          # 临时
 #     . /etc/dga/center-web.env          # 只读账号，查看类脚本该用的权限
 # 这里**不自动去读凭据文件**，因为 status 是"出问题时第一个跑的东西"，
 # 不该因为凭据文件缺失而先把自己挂掉 —— 它得能在中心库连不上时照常报边缘那几跳。
@@ -50,10 +50,12 @@ SRC="$IC_SRC"; RUN="$IC_RUN"; DB="$IC_DB"; BUILD="$IC_BUILD"
 # 曾经这里留了个默认口令。默认口令一旦对不上（换机器、改密码），curl 返回空串，
 # 于是 "center.readings   行" 打成一片空白 —— 而"行数确实没涨"和"根本没查成"
 # 长得一模一样。那正是本项目最怕的那类漏报：故障被显示成了正常。
-IC_CH_URL="${IC_CH_URL:-http://localhost:8123}"
-IC_CH_USER="${IC_CH_USER:-default}"
-IC_CH_PASSWORD="${IC_CH_PASSWORD:-}"
-CH="$IC_CH_URL/?user=$IC_CH_USER&password=$IC_CH_PASSWORD"
+IC_DI_URL="${IC_DI_URL:-http://localhost:8123}"
+IC_DI_USER="${IC_DI_USER:-default}"
+IC_DI_PASSWORD="${IC_DI_PASSWORD:-}"
+#: DI 库的 systemd 单元名。本机的 fork 叫 skd-server；现场若不同就覆盖它。
+IC_DI_UNIT="${IC_DI_UNIT:-skd-server}"
+CH="$IC_DI_URL/?user=$IC_DI_USER&password=$IC_DI_PASSWORD"
 
 # 依赖顺序：数据从上往下流，起按此序，停按逆序
 SERVICES=(
@@ -68,7 +70,7 @@ SERVICES=(
   adv-edge-web              # ②″ 边缘高级版 :15681（只读 stack.db，同样可任意起停）
   edge-diagnose-runner      # ③ 诊断闸门 readings → diagnosis
   edge-result-uploader      #    边缘结论上送
-  center-sink-consumer      # ⑤ 中心消费入库 → ClickHouse
+  center-sink-consumer      # ⑤ 中心消费入库 → DI 库
   center-web                # ⑥ 中心看板 :15690
 )
 
@@ -91,14 +93,14 @@ except Exception:
 #: ★没配口令时返回空串，不是返回一句话★ —— 下面 hop() 对空串有专门分支
 #: （打"读不到"），而返回文字会让它的 $((b-a)) 直接算术报错。
 chq(){
-  [ -n "$IC_CH_PASSWORD" ] || return 0
+  [ -n "$IC_DI_PASSWORD" ] || return 0
   curl -s --max-time 10 "$CH" --data "$1 FORMAT TSV" 2>/dev/null
 }
 #: 展示型调用走这个：★"没配口令"和"查了但没数"必须分得开★，
 #: 两者都打成空白，就是把"看不见"当成了"没有"。
 chqd(){
   local v
-  [ -n "$IC_CH_PASSWORD" ] || { warn '未配置 IC_CH_PASSWORD'; return 0; }
+  [ -n "$IC_DI_PASSWORD" ] || { warn '未配置 IC_DI_PASSWORD'; return 0; }
   v=$(chq "$1")
   [ -n "$v" ] && echo "$v" || bad '查不到'
 }
@@ -122,7 +124,7 @@ cmd_start(){
 }
 
 cmd_stop(){
-  hdr "逆序停止（★不动 ClickHouse★——本机公共服务，别人也在用）"
+  hdr "逆序停止（★不动 DI 库★——本机公共服务，别人也在用）"
   for ((i=${#SERVICES[@]}-1; i>=0; i--)); do
     s=${SERVICES[$i]}
     systemctl stop "$s" 2>/dev/null
@@ -161,7 +163,7 @@ cmd_status(){
   printf "  %-10s %s\n" 运行 "$IC_RUN"
   printf "  %-10s %s %s\n" 边缘库 "$IC_DB" \
     "$([ -f "$IC_DB" ] && ok 存在 || bad '★不存在★')"
-  printf "  %-10s %s\n" 中心库 "$IC_CH_URL（用户 $IC_CH_USER）"
+  printf "  %-10s %s\n" 中心库 "$IC_DI_URL（用户 $IC_DI_USER）"
 
   hdr "① 服务（active / 开机自启）"
   for s in "${SERVICES[@]}"; do
@@ -170,8 +172,11 @@ cmd_status(){
     [ "$e" = enabled ] && E=$(ok "$e") || E=$(warn "${e:-无单元}")
     printf "  %-24s %-20s %s\n" "$s" "$A" "$E"
   done
-  printf "  %-24s %-20s %s\n" "clickhouse-server" \
-     "$([ "$(systemctl is-active clickhouse-server)" = active ] && ok active || bad down)" "$(warn '公共服务')"
+  #: ★DI 库的 systemd 单元名可覆盖★ 本机是 fork，单元叫 skd-server，
+  #: 而同名的 clickhouse-server.service 也还在（enabled 但不是占着 8123 的那个）。
+  #: 写死任何一个都会在另一类机器上报假"down"，所以留个 IC_DI_UNIT 给现场覆盖。
+  printf "  %-24s %-20s %s\n" "$IC_DI_UNIT" \
+     "$([ "$(systemctl is-active "$IC_DI_UNIT")" = active ] && ok active || bad down)" "$(warn 'DI 库·公共服务')"
 
   # ★定时任务必须和常驻服务一起看★ 常驻服务倒了，界面立刻空白；
   # 定时任务没装，界面一切正常，只是那条判据从此再没运行过 —— 没有症状的漏报通道。
@@ -189,7 +194,7 @@ cmd_status(){
   for pp in "15638:sim-61850   模拟数据源" "15680:edge-web     边缘 HMI" \
             "15681:adv-edge-web 边缘高级版" \
             "15690:center-web   中心看板" "15631:mqtt         北向 broker" \
-            "8123:clickhouse   中心库"; do
+            "8123:DI 库 中心库"; do
     p=${pp%%:*}; n=${pp##*:}
     if ss -ltn 2>/dev/null | grep -q ":$p "; then printf "  %-6s %s  %s\n" "$p" "$(ok '监听中')" "$n"
     else printf "  %-6s %s  %s\n" "$p" "$(bad '未监听')" "$n"; fi
@@ -220,7 +225,7 @@ cmd_status(){
   printf "  最新 readings 时刻    %s\n" "$(sq "SELECT max(ts) FROM readings")"
   printf "  最新 diagnosis 结论   %s\n" "$(sq "SELECT decision||'  '||run_ts FROM diagnosis ORDER BY id DESC LIMIT 1")"
 
-  hdr "⑤ 中心（ClickHouse）"
+  hdr "⑤ 中心（DI 库）"
   printf "  center.readings       %s 行\n" "$(chqd 'SELECT count() FROM center.readings')"
   printf "  center.diagnosis      %s 行\n" "$(chqd 'SELECT count() FROM center.diagnosis')"
   printf "  当前状态表（每台一行）%s 行  %s\n" \

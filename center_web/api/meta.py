@@ -5,7 +5,7 @@
 """
 from flask import request
 
-from ..common.db import CH_DB, run
+from ..common.db import DI_DB, run
 from ..common.route import api, page_blueprint
 
 bp = page_blueprint("meta")
@@ -16,7 +16,7 @@ bp = page_blueprint("meta")
 def health():
     rows = run(f"""
         SELECT count() AS transformers, max(ts) AS latest_ts
-        FROM {CH_DB}.current_state FINAL
+        FROM {DI_DB}.current_state FINAL
     """)
     return rows[0] if rows else {"transformers": 0, "latest_ts": None}
 
@@ -27,6 +27,6 @@ def companies():
     """有哪些公司（三级下钻第一层 / 日后做租户隔离的入口）。"""
     return run(f"""
         SELECT company_id, count() AS total, countIf(event_alarm != 0) AS alarm
-        FROM {CH_DB}.current_state FINAL
+        FROM {DI_DB}.current_state FINAL
         GROUP BY company_id ORDER BY company_id
     """)

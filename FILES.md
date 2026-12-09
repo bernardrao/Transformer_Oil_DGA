@@ -13,7 +13,7 @@
 ┌────────┐   六协议    ┌───────────────────────────┐   MQTT    ┌──────────────────┐
 │Modbus  │──────────▶ │ industrial_collector (C++) │ ────────▶ │ history_consumer │
 │IEC104  │            │  采集→报警评估→双写         │  QoS1     │        ↓          │
-│IEC61850│            │   ├─ cache_ring(北向环)     │ history   │   ClickHouse     │
+│IEC61850│            │   ├─ cache_ring(北向环)     │ history   │   DI 库      │
 │OPC UA  │            │   └─ readings (诊断输入)    │           │  center.readings │
 │DLT645/8│            │  + edge_web (:15680 HMI)   │           │  + current_state │
 └────────┘            └───────────────────────────┘           └────────┬─────────┘
@@ -173,11 +173,11 @@
 
 | 文件 | 说明 |
 |---|---|
-| `clickhouse/schema.sql` | `center.readings`/`diagnosis`/`review_event`(均 ReplacingMergeTree，★按业务键去重★、TTL 3 年) + 两个视图：`alert_events`(报警 SOE) `open_reviews`(未关闭工单) |
-| `clickhouse/schema_current.sql` | 「当前状态」表 `current_state`/`current_diagnosis`（每台一行）+ 物化视图 + 回填。★加列必须 DROP 再 CREATE 视图★ |
-| `clickhouse/schema_waveform.sql` | 局放(含噪声)`pd_features` 与振动 `vib_features` **特征值**长表（`subsystem`+`channel_no`）。★中心只收计算值，原始波形留边缘★ |
-| `clickhouse/migrate_v4_reserved.sql` | 给**已部署**的库补 v4 预留列 + 重建物化视图 + 回填。建表语句是 `IF NOT EXISTS`，光跑 schema.sql 线上一列都不会多 |
-| `ingest/history_consumer.py` | 订阅**三个**主题(history/diagnosis/review_event) → 归一 → 按表分组灌 ClickHouse；★persist-then-ack(落库后才 PUBACK) + 持久会话 + 背压★；`--selftest` 10/10。★`NUMERIC_COLS` 漏一个点名 = 中心静默丢弃★ |
+| `DI 库/schema.sql` | `center.readings`/`diagnosis`/`review_event`(均 ReplacingMergeTree，★按业务键去重★、TTL 3 年) + 两个视图：`alert_events`(报警 SOE) `open_reviews`(未关闭工单) |
+| `DI 库/schema_current.sql` | 「当前状态」表 `current_state`/`current_diagnosis`（每台一行）+ 物化视图 + 回填。★加列必须 DROP 再 CREATE 视图★ |
+| `DI 库/schema_waveform.sql` | 局放(含噪声)`pd_features` 与振动 `vib_features` **特征值**长表（`subsystem`+`channel_no`）。★中心只收计算值，原始波形留边缘★ |
+| `DI 库/migrate_v4_reserved.sql` | 给**已部署**的库补 v4 预留列 + 重建物化视图 + 回填。建表语句是 `IF NOT EXISTS`，光跑 schema.sql 线上一列都不会多 |
+| `ingest/history_consumer.py` | 订阅**三个**主题(history/diagnosis/review_event) → 归一 → 按表分组灌 DI 库；★persist-then-ack(落库后才 PUBACK) + 持久会话 + 背压★；`--selftest` 10/10。★`NUMERIC_COLS` 漏一个点名 = 中心静默丢弃★ |
 | `ingest/bridge_map.json` | device_id → (公司/站/变压器) 映射 |
 | `ingest/collector_bridge.py` | **旧的**可选路径：MQTT `/batch` → SQLite readings（喂诊断用，不是本归档路径） |
 | `mqtt/` | 测试用 mosquitto broker(docker)：`mosquitto.conf` 已改 **persistence true + 队列不限**；`Dockerfile.mqtt` 把 conf 烤进镜像 |
@@ -199,7 +199,7 @@ Vue 3 + Element Plus（Vite 静态构建，Flask 托管）。**运行时不需�
 
 | 文件 | 说明 |
 |---|---|
-| `common/db.py` | ClickHouse 只读访问；★三条硬规矩写在文件头★：**不许扫历史表**（判据：读取行数随台数增长而非随历史长度）、**必须收 company 作用域**、**不按 `run_ts`/`event_ts`/`edge_id` 排序**（前两个是本地时间字符串，后者是每边缘各自的序列，多边缘不可比） |
+| `common/db.py` | DI 库 只读访问；★三条硬规矩写在文件头★：**不许扫历史表**（判据：读取行数随台数增长而非随历史长度）、**必须收 company 作用域**、**不按 `run_ts`/`event_ts`/`edge_id` 排序**（前两个是本地时间字符串，后者是每边缘各自的序列，多边缘不可比） |
 | `common/scope.py` | `scope_company()`：★没有作用域直接 400★，不是"默认不过滤" |
 | `common/route.py` | `@api`：`QueryError`→**503**（★绝不返空数据装作正常★）、`ValueError`→400 |
 | `api/overview.py` | 总览页：汇总卡片/站点/变压器列表，全部走 `current_state`（每台一行） |

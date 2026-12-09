@@ -1,6 +1,6 @@
 # center_sink — 中心侧消费入库
 
-边缘（industrial_collector）经 MQTT 北向上送，本模块消费入 ClickHouse。
+边缘（industrial_collector）经 MQTT 北向上送，本模块消费入 DI 库。
 
 三条北向流都已打通：
 
@@ -17,11 +17,11 @@
 
 | 路径 | 作用 |
 |---|---|
-| `clickhouse/schema.sql` | 建库表 + 两个视图（ReplacingMergeTree 按业务键去重；窗口函数 diff 出报警 SOE） |
-| `clickhouse/schema_current.sql` | 「当前状态」每台一行的表 + 物化视图 + 回填（总览页的地基） |
-| `clickhouse/schema_waveform.sql` | 局放(含噪声)/振动的**特征值**长表。★中心只收计算值，原始波形留边缘★ |
-| `clickhouse/migrate_v4_reserved.sql` | 给**已部署**的库补 v4 预留列 + ★重建物化视图★ + 回填 |
-| `ingest/history_consumer.py` | 订阅**三个**主题 → 抽列/归一 → 按目标表分组批量灌 ClickHouse。★`NUMERIC_COLS` 漏一个点名 = 中心静默丢弃（值只留 points_raw，独立列恒 NULL，零报错）★ |
+| `DI 库/schema.sql` | 建库表 + 两个视图（ReplacingMergeTree 按业务键去重；窗口函数 diff 出报警 SOE） |
+| `DI 库/schema_current.sql` | 「当前状态」每台一行的表 + 物化视图 + 回填（总览页的地基） |
+| `DI 库/schema_waveform.sql` | 局放(含噪声)/振动的**特征值**长表。★中心只收计算值，原始波形留边缘★ |
+| `DI 库/migrate_v4_reserved.sql` | 给**已部署**的库补 v4 预留列 + ★重建物化视图★ + 回填 |
+| `ingest/history_consumer.py` | 订阅**三个**主题 → 抽列/归一 → 按目标表分组批量灌 DI 库。★`NUMERIC_COLS` 漏一个点名 = 中心静默丢弃（值只留 points_raw，独立列恒 NULL，零报错）★ |
 | `ingest/bridge_map.json` | device_id → (公司/站/变压器) 映射（consumer 与旧 collector_bridge 共用） |
 | `mqtt/` | 测试用 mosquitto broker（docker）+ 各协议模拟器 |
 | `ingest/collector_bridge.py` | **旧的**可选路径：MQTT `/batch` → SQLite readings（喂诊断，非本归档路径） |
@@ -29,20 +29,19 @@
 ## 跑起来（本机联调）
 
 ```bash
-# 1) 建 schema（default 用户密码见环境；21.8 窗口函数需实验开关，schema.sql 顶已 SET）
-clickhouse-client --password "$CH_PW" --multiquery < center_sink/clickhouse/schema.sql
-clickhouse-client --password "$CH_PW" --multiquery < center_sink/clickhouse/schema_current.sql
-clickhouse-client --password "$CH_PW" --multiquery < center_sink/clickhouse/schema_waveform.sql
-
-# 1b) ★已有库★才需要：上面三个文件的建表都是 `IF NOT EXISTS`，对已存在的表是空操作，
-#     光跑它们线上**一列都不会多**。补列 + 重建物化视图走迁移脚本：
-clickhouse-client --password "$CH_PW" --multiquery < center_sink/clickhouse/migrate_v4_reserved.sql
+# 1) 建 schema（库名/账号走环境变量；窗口函数的实验开关在 schema.sql 顶部 SET）
+#    ★走 install.sh，不调用任何客户端二进制★ —— fork 版的客户端叫什么我们不该假设，
+#    而且 HTTP 接口不收多语句，这个函数会把四个文件逐条拆开发，
+#    并且全程用同一个 session_id，否则第一条 SET 传不到后面建视图那两条。
+export DI_ADMIN_PASSWORD=…
+bash scripts/install.sh db_schema          # schema + current + waveform + migrate_v4
+bash scripts/install.sh db_users           # center_sink(读写) / center_web(只读)，口令随机
 
 # 2) 起 MQTT broker（测试用；★persistence=false，突发会丢，仅联调★）
 docker run -d --name ic_mqtt -p 127.0.0.1:15631:1883 docker_mqtt:latest
 
 # 3) 起消费端（★先订阅，再让采集器排空★，否则 persistence=false 会丢未订阅时的消息）
-CLICKHOUSE_PASSWORD="$CH_PW" MQTT_BROKER=127.0.0.1 MQTT_PORT=15631 \
+DI_PASSWORD="$CH_PW" MQTT_BROKER=127.0.0.1 MQTT_PORT=15631 \
   python3 center_sink/ingest/history_consumer.py --config center_sink/ingest/bridge_map.json
 
 # 4) 采集器（另起）连同一 broker；离线期缓存的 backlog 会自动排空到消费端
@@ -50,8 +49,8 @@ CLICKHOUSE_PASSWORD="$CH_PW" MQTT_BROKER=127.0.0.1 MQTT_PORT=15631 \
 python3 center_sink/ingest/history_consumer.py --selftest
 ```
 
-连接参数走环境变量：`MQTT_BROKER` `MQTT_PORT`、`CLICKHOUSE_URL`(默认 http://localhost:8123)
-`CLICKHOUSE_USER`(default) `CLICKHOUSE_PASSWORD` `CLICKHOUSE_DB`(center)。
+连接参数走环境变量：`MQTT_BROKER` `MQTT_PORT`、`DI_URL`(默认 http://localhost:8123)
+`DI_USER`(default) `DI_PASSWORD` `DI_DB`(center)。
 
 ## 结论上送的两条关键约束
 
@@ -164,10 +163,10 @@ broker 与消费端两处共同决定、取小者生效，是个天然会忘一�
 1. broker 的 `max_inflight_messages` 是不是还是默认 20（最常见）。
 2. 边缘 `stack.json` 的 `cache.replay_rate_ms`（每条之间的 sleep，生产值 50ms≈20 行/s，
    **这是有意的限速**；只在本地补历史时才临时调小，完事必须调回）。
-3. 消费端日志里的 `★灌库失败…未 ack 留待重试★` —— 那是 ClickHouse 侧的问题，不是 broker。
+3. 消费端日志里的 `★灌库失败…未 ack 留待重试★` —— 那是 DI 库 侧的问题，不是 broker。
 
 ## 生产化待办（见 TODO P1 遗留）
 
 - 消费端固化为 systemd 服务；broker 换生产配置（**`persistence true` + 持久订阅**，否则突发丢数据）。
-- ClickHouse 建最小权限专用用户（勿用 default 超级用户）。
+- DI 库 建最小权限专用用户（勿用 default 超级用户）。
 - 诊断结论上送（C）：加订阅结论主题 → 写 `center.diagnosis` / `center.review_event`。

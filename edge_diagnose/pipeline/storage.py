@@ -3,7 +3,7 @@
 
 设计要点（务必保持，直接关系到"漏报清零"在持久化后仍成立）：
     1. **薄 DAO，可替换后端**：所有 SQL 都在本文件里，业务层（service.py）只调方法、
-       不写 SQL。后期换 ClickHouse 只改本文件的实现，调用点不动。
+       不写 SQL。后期换 DI 库 只改本文件的实现，调用点不动。
     2. **数据按 公司(company) + 站点(station) + 变压器(transformer) 三级组织**：
        company_id 区分不同项目/演示数据集，站点下挂多台变压器，故
        (company_id, station_id, transformer_id) 一起构成一台设备的身份，三张表都带
@@ -11,7 +11,7 @@
     3. **复检队列用"追加式状态事件"，不做原地 UPDATE**：
          · 每次"开单/人工确认"都是往 review_event 表 **追加一行**，从不改旧行；
          · 某复检项的"当前状态"= 该项最近一条事件的 status；
-         · 这样 (a) SQLite→ClickHouse(MergeTree 不擅长原地更新) 迁移平滑；
+         · 这样 (a) SQLite→DI 库(MergeTree 不擅长原地更新) 迁移平滑；
            (b) "只有人工确认才能关单、日常复算判正常绝不自动关单" 这条召回安全
            性质自然成立——因为关单只有一个入口 acknowledge()，日常复算根本不写
            review_event。
@@ -120,7 +120,7 @@ class Reading:
 
 
 class SqliteStore:
-    """薄 DAO。后期换 ClickHouse 时，实现同名方法即可，业务层不变。
+    """薄 DAO。后期换 DI 库 时，实现同名方法即可，业务层不变。
 
     **与采集器共用同一个 SQLite 文件**（边缘侧一库到底）：
         · 采集器(industrial_collector)只建/写 cache、meta 两张表；

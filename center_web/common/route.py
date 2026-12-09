@@ -19,7 +19,7 @@ def page_blueprint(name: str) -> Blueprint:
 def api(fn):
     """统一异常出口。
 
-    ★ClickHouse 出问题要如实报 503，不许返回空数据装作正常★ ——
+    ★DI 库 出问题要如实报 503，不许返回空数据装作正常★ ——
     空数据和"查不到"在界面上长得一样，但含义天差地别，必须区分开。
     ★缺作用域报 400★ —— 见 common/scope.py。
     """

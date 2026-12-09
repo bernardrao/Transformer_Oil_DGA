@@ -1,8 +1,10 @@
--- center_sink ClickHouse schema — 北向 history 归档 + 报警 SOE 事件派生
+-- center_sink DI 库 schema — 北向 history 归档 + 报警 SOE 事件派生
 --
--- 应用：
---   curl -s "http://localhost:8123/" -u default:*** --data-binary @schema.sql
---   或   clickhouse-client --password *** --multiquery < schema.sql
+-- 应用：bash scripts/install.sh db_schema
+--   ★别整个文件 POST 过去★（曾经这里写的是 `--data-binary @schema.sql`）：
+--   HTTP 接口一个请求只收一条语句，整文件发过去只会执行到第一个分号。
+--   db_schema 会逐条拆开发，并全程共用一个 session_id —— 否则下面那条
+--   SET allow_experimental_window_functions 传不到建视图的语句上。
 --
 -- 设计要点（见根 ALERT_CODES.md、TODO P1、collector_bridge 的召回注释）：
 --   · 这是**归档**表，不是诊断输入：保留所有上送样本、按点标质量，闸门交给中心诊断。
@@ -13,8 +15,8 @@
 --   · ★缺失/坏质量的数值列 = NULL，绝不补 0★（低值看起来"正常"=漏报）。细粒度 per-point
 --     质量与未知点，原样存 points_raw。
 
--- ★ClickHouse 21.8：窗口函数仍是实验特性★ alert_events 视图用了 lagInFrame，
---   建视图与**查询视图**都需开启此设置。查询方（curl/clickhouse-client/center_web）
+-- ★DI 库 21.8：窗口函数仍是实验特性★ alert_events 视图用了 lagInFrame，
+--   建视图与**查询视图**都需开启此设置。查询方（curl / 任何客户端 / center_web）
 --   须带 allow_experimental_window_functions=1，或在 default 用户 profile 里全局开。
 SET allow_experimental_window_functions = 1;
 
@@ -154,7 +156,7 @@ HAVING status = 'OPEN';
 -- ★★ 改了本视图要重新部署，必须先 DROP —— `IF NOT EXISTS` 救不了你 ★★
 --   对**已存在**的视图，`CREATE VIEW IF NOT EXISTS` 是**静默空操作**：
 --   重跑整份 schema.sql 不报错、不生效，线上留着旧版本，而文件里明明是新的。
---   （同 `clickhouse-mv-frozen-select` 那条"物化视图冻结 SELECT"的普通视图版。）
+--   （同 `DI 库-mv-frozen-select` 那条"物化视图冻结 SELECT"的普通视图版。）
 --       DROP VIEW IF EXISTS center.alert_events;   -- 视图是派生的，删了不丢数据
 --       -- 然后再执行下面这段
 --   soe_debounce_check.py 的 ①′ 会拿 SHOW CREATE VIEW 与本文件对账，忘了就当场红。
@@ -170,7 +172,7 @@ HAVING status = 'OPEN';
 --   · 复位（CLEAR）要连续 N 拍都不再置位才认账。
 -- 于是抖动只在第一次置位时产生一条 SET，此后一直"保持"，不再吐 CLEAR/SET 对。
 --
--- ★按"拍"不按"秒"是有意的★ ClickHouse 21.8 的 RANGE+INTERVAL 帧对 DateTime64
+-- ★按"拍"不按"秒"是有意的★ DI 库 21.8 的 RANGE+INTERVAL 帧对 DateTime64
 -- 未实现（实测报错），只能用 ROWS —— 而这恰好是对的：真机色谱可能一小时一拍，
 -- 定成"5 分钟"在那种节奏下等于一拍就放行、完全不过滤；定成"连续 5 拍正常"
 -- 在任何节奏下都是同一句话，也是仪表行业的通用写法。

@@ -55,7 +55,7 @@ _step() { echo -e "\n${_G}══${_N} $* ${_G}══${_N}"
           echo "   源码=$IC_SRC  产物=$IC_OUT  运行=$IC_RUN"; }
 
 # ── 分组：一台机器只装它该装的那几个 ─────────────────────────────────────────
-# ★中心侧不默认启用★：边缘机装上 center-* 只会得到三个连不上 ClickHouse 的
+# ★中心侧不默认启用★：边缘机装上 center-* 只会得到三个连不上 DI 库 的
 # 服务，日志里刷认证失败 —— 噪声会淹掉真问题。
 IC_UNITS_EDGE=(dga-61850-source.service industrial-collector.service
                edge-web.service adv-edge-web.service edge-diagnose-runner.service)
@@ -370,7 +370,7 @@ setup_run() {   # 运行目录 + stack.json 里的四处绝对路径
 }
 
 install_credentials() {
-    # ★中心侧 ClickHouse 凭据：不进仓库，只落在本机 chmod 600 的文件里★
+    # ★中心侧 DI 库 凭据：不进仓库，只落在本机 chmod 600 的文件里★
     # 已有就不动（现场改过的口令不能被脚本覆盖）；没有就从**正在跑的单元**里
     # 抢救出来 —— 那可能是这台机器上口令仅存的一份，模板一渲染就没了。
     _step "中心侧凭据 $IC_CRED_DIR/"
@@ -382,12 +382,12 @@ install_credentials() {
         p=$(grep -h '^Environment=CLICKHOUSE_\(USER\|PASSWORD\)=' \
                  "/etc/systemd/system/$svc.service" 2>/dev/null | sed 's/^Environment=//')
         if [ -n "$p" ]; then
-            { echo "# $svc 的 ClickHouse 凭据（chmod 600，★绝不入库★）"
+            { echo "# $svc 的 DI 库 凭据（chmod 600，★绝不入库★）"
               echo "$p"; } | sudo tee "$f" >/dev/null
             _info "$envf ← 从 $svc.service 抢救出来"
         else
-            { echo "# $svc 的 ClickHouse 凭据（chmod 600，★绝不入库★）"
-              echo "CLICKHOUSE_USER="; echo "CLICKHOUSE_PASSWORD="; } | sudo tee "$f" >/dev/null
+            { echo "# $svc 的 DI 库 凭据（chmod 600，★绝不入库★）"
+              echo "DI_USER="; echo "DI_PASSWORD="; } | sudo tee "$f" >/dev/null
             _warn "★$envf 没有可抢救的凭据，写了空模板★ $svc 在填好之前会一直认证失败"
             _warn "  （边缘机根本不需要中心侧服务，看到这条可以忽略）"
         fi
@@ -479,7 +479,7 @@ all_edge() {    # 一台边缘机从零到能跑（★不含结论上送，见�
 
 all_center() {  # 中心机：★只是前端 + 三个单元，不是"从零到能用"★
     _warn "★all_center 不包含这些，需要另行准备★："
-    _warn "  · ClickHouse 本身（本机是系统服务，不由本脚本安装）"
+    _warn "  · DI 库 本身（本机是系统服务，不由本脚本安装）"
     _warn "  · center 库的建库建表，以及 center_sink / center_web 两个最小权限账号"
     _warn "  · docker_mqtt:latest 镜像（本地构建的，★不在仓库里★）"
     _warn "  · /etc/dga/center-{sink,web}.env 里的凭据（新机器上是空模板）"
@@ -492,6 +492,384 @@ verify() {
     bash "$IC_SRC/scripts/stack.sh" status
     echo
     _info "跑全部回归：bash $IC_SRC/scripts/stack.sh test"
+}
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+#  演示环境：一键装 / 一键停 / 一键清
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# ★为什么是 install.sh 里的函数而不是单独一个脚本★
+#   路径根（IC_SRC/IC_OUT/IC_RUN/IC_BUILD）、单元分组、凭据目录这些定义只许有
+#   一份。另起一个 demo.sh 就是第二个入口，两边的默认值早晚会漂 ——
+#   而漂移的表现是"demo.sh 装到了 A，stack.sh 查的是 B"，两边都不报错。
+#
+# ★这一组函数不碰"库本身"★
+#   DI 库的安装、启动、磁盘规划归现场运维（用户说会提前准备好）。
+#   这里只做三件事：连上去、建表、建最小权限账号。所以全程只走 HTTP，
+#   ★不调用任何客户端二进制★ —— fork 版的客户端叫什么名字我们不该假设。
+
+#: DI 库连接参数（★只在本组函数内用★，与 stack.sh 的 IC_DI_* 同名同义）
+DI_URL="${DI_URL:-${IC_DI_URL:-http://localhost:8123}}"
+#: 管理员账号 —— 建库建表建账号要它。演示环境常是 default。
+DI_ADMIN_USER="${DI_ADMIN_USER:-default}"
+DI_ADMIN_PASSWORD="${DI_ADMIN_PASSWORD:-}"
+#: 目标库名。★可改成临时库名来做演练★，建表语句里的 center. 会一起改写。
+DI_DB_NAME="${DI_DB_NAME:-center}"
+#: 两个最小权限账号的名字（演练时可加后缀，避免动到线上账号）
+DI_SINK_USER="${DI_SINK_USER:-center_sink}"
+DI_WEB_USER="${DI_WEB_USER:-center_web}"
+#: 非交互：设成 1 就不再 read 任何东西（CI / 脚本串联用）
+DI_YES="${DI_YES:-0}"
+
+#: 问管理员口令。★只在真要用的时候问，且不回显、不打印★
+_di_need_admin() {
+    [ -n "$DI_ADMIN_PASSWORD" ] && return 0
+    if [ "$DI_YES" = 1 ] || [ ! -t 0 ]; then
+        _die "缺 DI_ADMIN_PASSWORD（非交互模式下必须由环境变量给）"
+        _warn "  export DI_ADMIN_PASSWORD=…   然后重跑"
+        return 1
+    fi
+    printf "  DI 库管理员 [%s] 的口令: " "$DI_ADMIN_USER" >&2
+    read -rs DI_ADMIN_PASSWORD; echo >&2
+    [ -n "$DI_ADMIN_PASSWORD" ] || { _die "口令为空"; return 1; }
+}
+
+#: 会话 id。★建表必须带它★ —— schema.sql 第一条是
+#:   SET allow_experimental_window_functions = 1
+#: 而 HTTP 接口**每个请求就是一个独立会话**，不带 session_id 的话这条 SET
+#: 只对它自己那一个请求生效，后面两条 CREATE VIEW 照样会被顶回来：
+#:   "The support for window functions is experimental…"。
+#: 走客户端二进制时是一个连接一路到底，所以老文档那条命令没踩到这个。
+#: ★不要改成在 URL 里硬塞 allow_experimental_window_functions★：
+#: 那是把某个版本特有的设置名写死进脚本，换版本就变成 "Unknown setting"。
+#: 用会话的话，SET 仍然来自 schema.sql 自己，版本不认就在那一条上报错 —— 对位。
+DI_SESSION="${DI_SESSION:-}"
+
+#: 执行一条 SQL（管理员身份）。stdout = 结果，非 0 = 失败。
+#: ★口令走 -u 不拼进 URL★ —— URL 会进 curl 的进程名、也会进库的 query_log。
+_di_sql() {
+    local sql="$1" out rc url="$DI_URL/"
+    [ -n "$DI_SESSION" ] && url="$DI_URL/?session_id=$DI_SESSION"
+    out=$(curl -s --max-time 60 -u "$DI_ADMIN_USER:$DI_ADMIN_PASSWORD" \
+               "$url" --data-binary "$sql" 2>&1); rc=$?
+    printf '%s' "$out"
+    [ $rc -eq 0 ] || return $rc
+    # ★库把错误也用 200 返回过★，所以不能只看 curl 的退出码
+    case "$out" in *"DB::Exception"*|*"Code: "*) return 1 ;; esac
+    return 0
+}
+
+db_check() {    # DI 库通不通 + 什么版本
+    _step "检查 DI 库：$DI_URL"
+    local p
+    p=$(curl -s --max-time 10 "$DI_URL/ping" 2>&1)
+    case "$p" in
+        Ok*) _info "/ping 正常" ;;
+        *)   _die "连不上 $DI_URL —— 先确认 DI 库已启动（本机单元名 ${IC_DI_UNIT:-skd-server}）"
+             return 1 ;;
+    esac
+    _di_need_admin || return 1
+    local v
+    v=$(_di_sql "SELECT version()") || { _die "管理员认证失败：$v"; return 1; }
+    _info "版本 $v"
+    # ★版本不是装饰★ SOE 视图依赖 21.8 那套实验性窗口函数的行为，
+    # 换大版本必须先跑 soe_debounce_check 再信那套 SOE（见 schema.sql 顶部）。
+    case "$v" in
+        21.8*) : ;;
+        *) _warn "★本项目的 SOE 视图是在 21.8 上验证的，当前是 $v★"
+           _warn "  装完务必跑：bash $IC_SRC/scripts/stack.sh test  看 soe_debounce 那条" ;;
+    esac
+}
+
+db_schema() {   # 建库建表建视图。参数：可选的库名（默认 $DI_DB_NAME）
+    local target="${1:-$DI_DB_NAME}"
+    _step "建表 → 库 $target"
+    _di_need_admin || return 1
+    # ★整个建表过程共用一个会话★，否则 schema.sql 的第一条 SET 传不到建视图那两条。
+    local DI_SESSION="dga_schema_$$_$(date +%s)"
+    local f n=0
+    for f in schema.sql schema_current.sql schema_waveform.sql migrate_v4_reserved.sql; do
+        local path="$IC_SRC/center_sink/di/$f"
+        [ -f "$path" ] || { _warn "没有 $f，跳过"; continue; }
+        echo "  ── $f"
+        # ★一条语句一个请求★ 这个库的 HTTP 接口不收多语句（见 schema_current.sql
+        # 顶部那行注释）。原来文档让人走客户端二进制，而 fork 版叫什么我们不知道，
+        # 所以改成在这里拆开发 —— 顺带把注释里的 `;` 和视图体里的 `--` 处理掉。
+        # python 直接吐出 NUL 分隔的语句，bash 用 read -d '' 收 —— 不用 tr 来回倒腾。
+        # ★用进程替换不用管道★：管道会把 while 丢进子 shell，计数器 n 加完就没了。
+        local st r
+        while IFS= read -r -d '' st; do
+            [ -n "${st//[[:space:]]/}" ] || continue
+            if ! r=$(_di_sql "$st"); then
+                _die "这条失败了：$(printf '%.90s' "$st")…"
+                echo "    $r" >&2
+                return 1
+            fi
+            n=$((n+1))
+        done < <(python3 - "$path" "$target" <<'PY'
+import re, sys
+src, target = sys.argv[1], sys.argv[2]
+s = open(src, encoding="utf-8").read()
+# ★只去整行注释★ 行尾的 `--` 不能碰：视图体里有带 -- 的表达式，
+# 一刀切会把 SQL 砍断，而砍断之后报的错和注释毫无关系。
+s = "\n".join(l for l in s.split("\n") if not l.lstrip().startswith("--"))
+if target != "center":
+    # 演练库：把写死的 center. 前缀整体改写，这样建表脚本能指向临时库，
+    # ★绝不让演练跑到生产库上★（soe_debounce_check 用的是同一招）。
+    s = re.sub(r"\bcenter\.", target + ".", s)
+    s = re.sub(r"(DATABASE IF NOT EXISTS )center\b", r"\1" + target, s)
+for st in s.split(";"):
+    if st.strip():
+        sys.stdout.write(st.strip() + ";\0")
+PY
+)
+    done
+    _info "执行了 $n 条语句"
+    # ★视图必须回头验★ CREATE VIEW IF NOT EXISTS 对**已存在**的视图是静默空操作：
+    # 改了 SOE 口径却忘了 DROP，库里跑的还是老视图，而脚本一路绿灯。
+    local views
+    views=$(_di_sql "SELECT name FROM system.tables WHERE database='$target' AND engine='View' ORDER BY name FORMAT TSV")
+    _info "视图：$(echo "$views" | tr '\n' ' ')"
+    _warn "★改过 SOE 口径的话，视图要先 DROP 再建★ —— 本函数不会替你删"
+    _warn "  验证：bash $IC_SRC/scripts/stack.sh test   看 soe_debounce 那条"
+}
+
+db_users() {    # 建两个最小权限账号 + 写凭据文件
+    _step "最小权限账号：$DI_SINK_USER(读写) / $DI_WEB_USER(只读)"
+    _di_need_admin || return 1
+    local target="${1:-$DI_DB_NAME}"
+    # ★先看库支不支持 SQL 建账号★ 账号也可能是 users.xml 管的，那就不是脚本的活。
+    local probe
+    if ! probe=$(_di_sql "SELECT name FROM system.users FORMAT TSV"); then
+        _die "读不到 system.users：$probe"
+        _warn "  这台机器的账号可能由配置文件（users.xml 一类）管理 —— 那就不能用 SQL 建。"
+        _warn "  请手工建两个账号并把口令写进 $IC_CRED_DIR/center-{sink,web}.env，然后跳过本步。"
+        return 1
+    fi
+    local u pw f exists
+    for pair in "$DI_SINK_USER:center-sink.env:INSERT,SELECT" "$DI_WEB_USER:center-web.env:SELECT"; do
+        u="${pair%%:*}"; local rest="${pair#*:}"; f="$IC_CRED_DIR/${rest%%:*}"; local grants="${rest##*:}"
+        exists=$(printf '%s\n' "$probe" | grep -Fx "$u" || true)
+        if [ -n "$exists" ]; then
+            # ★绝不改已存在账号的口令★ 一改，正在跑的服务立刻认证失败，
+            # 而它们的日志只会说 Authentication failed，不会说"刚被人改了口令"。
+            _info "$u 已存在，不动它的口令"
+        else
+            pw=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
+            _di_sql "CREATE USER IF NOT EXISTS $u IDENTIFIED WITH plaintext_password BY '$pw'" >/dev/null \
+                || { _die "建账号 $u 失败"; return 1; }
+            # 口令只往 600 的凭据文件里写，★不打印、不进日志★
+            { echo "# $u 的 DI 库凭据（chmod 600，★绝不入库★）"
+              echo "DI_USER=$u"; echo "DI_PASSWORD=$pw"; } | sudo tee "$f" >/dev/null
+            sudo chmod 600 "$f"
+            _info "$u 已建，口令写入 $f（600）"
+        fi
+        _di_sql "GRANT $grants ON $target.* TO $u" >/dev/null \
+            || _warn "给 $u 授权失败（可能已经有了）"
+    done
+    _warn "★一个服务一份 env，绝不合并★ systemd 的 EnvironmentFile 后写的同名变量会覆盖先写的"
+}
+
+migrate_credentials() {   # 老机器：把 CLICKHOUSE_* 换成 DI_*
+    _step "迁移凭据键名 CLICKHOUSE_* → DI_*"
+    # ★install_credentials 见文件存在就跳过★，所以改名之后它不会帮你改键名：
+    # 两个中心服务会拿着 CLICKHOUSE_PASSWORD 启动、读不到 DI_PASSWORD，
+    # 然后以"Authentication failed"收场 —— 日志里没有一个字提到改名。
+    local f n=0
+    for f in "$IC_CRED_DIR"/center-sink.env "$IC_CRED_DIR"/center-web.env; do
+        [ -f "$f" ] || { _info "$(basename "$f") 不存在，跳过"; continue; }
+        if ! sudo grep -q '^CLICKHOUSE_' "$f" 2>/dev/null; then
+            _info "$(basename "$f") 已经是新键名"; continue; fi
+        # 备份就放在 /etc/dga 里、同样 600 —— ★不要备份到 /tmp★，那是口令外泄
+        sudo cp -a "$f" "$f.bak.$(date +%Y%m%d%H%M%S)"
+        sudo sed -i 's/^CLICKHOUSE_URL=/DI_URL=/; s/^CLICKHOUSE_USER=/DI_USER=/;
+                     s/^CLICKHOUSE_PASSWORD=/DI_PASSWORD=/; s/^CLICKHOUSE_DB=/DI_DB=/' "$f"
+        sudo chmod 600 "$f"
+        n=$((n+1)); _info "$(basename "$f") 已改键名（原件留了 .bak，同为 600）"
+    done
+    [ "$n" = 0 ] && return 0
+    _warn "★单元也要重渲染★ 它们的 Environment= 行里是老键名："
+    _warn "  bash $0 install_units center north && sudo systemctl daemon-reload"
+}
+
+broker_image() {   # MQTT broker 的 docker 镜像
+    _step "broker 镜像 docker_mqtt:latest"
+    command -v docker >/dev/null || { _die "没有 docker —— broker 跑不起来，中心链路会断"; return 1; }
+    if docker image inspect docker_mqtt:latest >/dev/null 2>&1; then
+        _info "镜像已存在"; return 0; fi
+    # ★Dockerfile 在仓库里，但基础镜像要联网拉★（FROM eclipse-mosquitto:2）
+    # 离线机器走 docker save / docker load，不要在这里卡住。
+    _info "本地没有，开始构建（基础镜像 eclipse-mosquitto:2 需要联网）"
+    docker build -f "$IC_SRC/center_sink/mqtt/Dockerfile.mqtt" \
+                 -t docker_mqtt:latest "$IC_SRC/center_sink/mqtt" \
+      || { _die "构建失败"
+           _warn "  离线机器：在有网的机器上 docker save docker_mqtt:latest | gzip > mqtt.tgz"
+           _warn "            本机    gunzip -c mqtt.tgz | docker load"
+           return 1; }
+    _info "镜像已构建"
+}
+
+preflight() {   # ★在那 25 分钟的编译之前，先把能挡路的全查一遍★
+    _step "装机前自检"
+    # 放在编译前的理由：编译 20~25 分钟，编完才发现没有 gcc-9 / 库连不上 / 没装
+    # docker，是最打击人的失败方式。这里一次性把清单打出来。
+    local bad=0 miss=()
+    _chk() { # 名称 命令… ：成功打 ✓，失败打 ✗ 并记一笔
+        local n="$1"; shift
+        if "$@" >/dev/null 2>&1; then echo "    ✓ $n"
+        else echo "    ✗ $n"; miss+=("$n"); bad=$((bad+1)); fi
+    }
+    _chk "gcc-9（bootstrap 里是硬指定，不是建议）" command -v gcc-9
+    _chk "g++-9"            command -v g++-9
+    _chk "cmake"            command -v cmake
+    _chk "python3"          command -v python3
+    _chk "docker（broker 要用）" command -v docker
+    _chk "DI 库 /ping"      bash -c "curl -s --max-time 5 '$DI_URL/ping' | grep -q Ok"
+    # ★/ping 通 ≠ 能用★ /ping 是不带凭据的健康检查，口令错、账号没了它照样回 Ok。
+    # 本机 2026-12-09 就是这个样子：ping 正常，而 default 和 center_sink 都认证失败。
+    # 只验 ping 就打 ✓，等于把"口令不对"推到 25 分钟编译之后才爆 —— 那正是
+    # preflight 要挡的那类失败。所以这里**真发一条查询**。
+    if [ -n "$DI_ADMIN_PASSWORD" ]; then
+        _chk "DI 库 管理员可登录" bash -c \
+          "curl -s --max-time 10 -u '$DI_ADMIN_USER:$DI_ADMIN_PASSWORD' '$DI_URL/' \
+             --data-binary 'SELECT 1' | grep -q '^1'"
+    else
+        echo "    ? DI 库 管理员口令未给 —— ★这一项没验★"
+        echo "      给上 DI_ADMIN_PASSWORD 再跑一次，别等编译完才发现登不上"
+    fi
+    if [ -d "$IC_SRC/adv_edge_web/frontend/dist" ] && [ -d "$IC_SRC/center_web/frontend/dist" ]; then
+        echo "    ✓ 前端 dist 已存在（可以不装 node）"
+        _warn "      ★但它是上次构建的产物★：改过前端源码就必须重编，否则页面还是旧的"
+    else
+        _chk "npm（没有 dist 就必须现编前端）" command -v npm
+    fi
+    _chk "依赖源码完整（12 个哨兵）" bash -c "cd '$IC_SRC' && for f in nlohmann/json.hpp httplib.h sqlite-src/sqlite3.c openssl-src/Configure; do [ -e third_party/\$f ] || exit 1; done"
+    echo
+    if [ "$bad" -gt 0 ]; then
+        _die "有 $bad 项不满足：${miss[*]}"
+        _warn "  gcc-9 / cmake / docker 缺 → bash $0 deps_system"
+        _warn "  DI 库连不上          → 先把库装好起好（本脚本不装库）"
+        return 1
+    fi
+    _info "自检全过，可以往下装"
+}
+
+all_demo() {    # ★一键装演示环境★
+    _step "演示环境一键安装"
+    cat <<'TIP'
+  这一步会做：自检 → 编译(20~25分钟) → 运行目录 → 建表 → 建账号 →
+              broker 镜像 → 装单元 → 启用 → 验证
+  ★不会做★：装 DI 库本身、装 docker 本身。那两样请提前准备好。
+
+  连接参数（没给就会问）：
+      export DI_URL=http://localhost:8123
+      export DI_ADMIN_USER=default
+      export DI_ADMIN_PASSWORD=…
+TIP
+    preflight          || return 1
+    _di_need_admin     || return 1      # 早点问，别等编译完再卡在这
+    deps_system        || return 1
+    deps_python        || return 1
+    build_collector    || return 1
+    build_datasource   || return 1
+    setup_run          || return 1
+    db_schema          || return 1
+    db_users           || return 1
+    broker_image       || _warn "broker 镜像没搞定 —— 边缘链路照常，中心链路会断"
+    install_units edge north center timers || return 1
+    migrate_credentials
+    enable_units  edge north center timers || return 1
+    _step "演示环境就绪"
+    bash "$IC_SRC/scripts/stack.sh" status
+    _info "页面：:15680 边缘HMI  :15681 边缘高级版  :15690 中心看板"
+    _warn "★这三个页面都没有鉴权★，别映射到公网"
+}
+
+demo_stop() {   # ★一键全停：不留任何常驻进程和定时器★
+    _step "停止演示环境"
+    bash "$IC_SRC/scripts/stack.sh" stop
+    # ★定时器不在 stack.sh stop 的清单里★ 只停服务的话，
+    # dga-rate-baseline / dga-db-maintenance 到点照样起来跑一次，
+    # 而那时采集器已经停了 —— 看上去"停干净了"，其实还在定时读写库。
+    _step "停定时器（★stack.sh stop 不管这两个★）"
+    local t
+    for t in dga-rate-baseline.timer dga-db-maintenance.timer; do
+        sudo systemctl stop "$t" 2>/dev/null
+        printf "    %-28s %s\n" "$t" "$(systemctl is-active "$t" 2>/dev/null)"
+    done
+    # docker 容器：单元是 --rm 的，stop 之后应该自己没了，查一下别留着占内存
+    if command -v docker >/dev/null && [ -n "$(docker ps -q -f name=ic_mqtt 2>/dev/null)" ]; then
+        _warn "ic_mqtt 容器还在，强制停"
+        docker rm -f ic_mqtt >/dev/null 2>&1
+    fi
+    _step "确认没有残留"
+    local left
+    left=$(systemctl list-units --state=running 'dga-*' 'industrial-*' 'edge-*' 'center-*' \
+             --no-legend --no-pager 2>/dev/null | awk '{print $1}')
+    if [ -n "$left" ]; then _warn "还在跑：$left"; else _info "本项目的服务与定时器都已停"; fi
+    docker ps --format '    docker: {{.Names}}' 2>/dev/null | grep -E 'ic_mqtt|ic_sims' || true
+    # ★单元停了 ≠ 端口放了★ 本项目的端口可能被**别人的进程**占着。
+    # 2026-12-09 本机实测：15631（MQTT）被一个跑了 19 天的 `python3 web/server.py`
+    # 占着，与本项目无关。那种情况下 broker 根本 bind 不上，北向一直是断的，
+    # 而 systemctl 看一切正常。★更坏的是 httplib 默认开 SO_REUSEPORT★ ——
+    # 两个实例能同时 bind 成功，内核轮流分连接，于是"时好时坏"。
+    # 所以停完要把端口再扫一遍，并且**说清楚占用者是不是我们自己的**。
+    _step "端口是否放干净"
+    local p who mine
+    for p in 15631:MQTT 15638:模拟源 15680:边缘HMI 15681:边缘高级版 15690:中心看板; do
+        who=$(ss -lntp 2>/dev/null | grep -w "${p%%:*}" | head -1)
+        if [ -z "$who" ]; then
+            printf "    %-6s %-12s ${_G}%s${_N}\n" "${p%%:*}" "${p##*:}" "已释放"
+        else
+            mine=$(printf '%s' "$who" | grep -cE 'industrial_coll|edge_web_server|dga_61850|docker|mosquitto' || true)
+            if [ "$mine" != 0 ]; then
+                printf "    %-6s %-12s ${_R}%s${_N}\n" "${p%%:*}" "${p##*:}" "仍被本项目占用 ← 没停干净"
+            else
+                printf "    %-6s %-12s ${_Y}%s${_N}\n" "${p%%:*}" "${p##*:}" "被别的程序占着（不是我们的，没动它）"
+                printf "      %s\n" "$(printf '%s' "$who" | sed 's/.*users://')"
+            fi
+        fi
+    done
+    _info "★DI 库没有停★ —— 它是公共服务，要停请自己 systemctl stop ${IC_DI_UNIT:-skd-server}"
+}
+
+demo_purge() {  # ★清理：删数据，不删代码★
+    local target="${1:-$DI_DB_NAME}"
+    _step "清理演示环境（目标库：$target）"
+    cat <<TIP
+  会删掉：
+    · 库 $target 的**全部表和视图**（整库 DROP）
+    · 边缘 SQLite 库 $IC_DB 及其 WAL
+    · docker 容器 ic_mqtt / ic_sims 和镜像 docker_mqtt:latest
+    · systemd 单元（edge/north/center/timers）
+  ★不会删★：源码、编译产物、$IC_CRED_DIR 里的凭据、DI 库本身
+TIP
+    if [ "$DI_YES" != 1 ]; then
+        if [ ! -t 0 ]; then _die "非交互模式要清理请显式 DI_YES=1"; return 1; fi
+        printf "  确认清理？把库名打出来确认 [$target]: " >&2
+        local ans; read -r ans
+        [ "$ans" = "$target" ] || { _info "输入不符，已取消"; return 1; }
+    fi
+    demo_stop
+    _step "删 systemd 单元"
+    uninstall_units edge north center timers
+    _step "删库 $target"
+    if _di_need_admin; then
+        _di_sql "DROP DATABASE IF EXISTS $target" >/dev/null \
+            && _info "已 DROP DATABASE $target" || _warn "DROP 失败（可能本来就没有）"
+    else
+        _warn "没有管理员口令，库没删"
+    fi
+    _step "删边缘库与运行目录里的数据"
+    sudo rm -f "$IC_DB" "$IC_DB-wal" "$IC_DB-shm" 2>/dev/null
+    _info "已删 $IC_DB（★stack.json 等配置留着★）"
+    _step "删 docker"
+    if command -v docker >/dev/null; then
+        docker rm -f ic_mqtt ic_sims >/dev/null 2>&1
+        docker image rm -f docker_mqtt:latest >/dev/null 2>&1 && _info "镜像已删" || true
+    fi
+    _info "清理完成。重建：bash $0 all_demo"
 }
 
 list() {
@@ -518,18 +896,37 @@ list() {
 
   安装
     setup_run [--force]    运行目录 + stack.json 的四处绝对路径
-    install_credentials    中心侧 ClickHouse 凭据 → /etc/dga/center-{sink,web}.env
+    install_credentials    中心侧 DI 库 凭据 → /etc/dga/center-{sink,web}.env
                            （各 chmod 600，★不入库、一服务一文件绝不合并★）
     install_units  [组…]   渲染 systemd 单元模板并安装（默认 edge timers）
     enable_units   [组…]   enable --now（默认 edge timers）
     uninstall_units 组…    停用并删除单元（★不动数据★；★必须显式给组名★）
 
+  演示环境（★一键★）
+    all_demo               自检 → 编译 → 建表 → 建账号 → broker 镜像 → 单元 → 启用 → 验证
+                           ★不装 DI 库本身、不装 docker★，那两样请提前准备好
+    demo_stop              一键全停：9 个服务 + ★两个定时器★ + docker 容器
+                           （stack.sh stop 不管定时器，停完它们到点照样起来读写库）
+    demo_purge [库名]      清理：整库 DROP + 删边缘 SQLite + 删容器镜像 + 卸单元
+                           ★只删数据不删代码★；要打出库名确认，或 DI_YES=1
+
+  演示环境的零件（all_demo 会按序调用，也可单独跑）
+    preflight              装机前自检（gcc-9/cmake/docker/库连通/前端 dist/依赖源码）
+    db_check               DI 库通不通 + 版本（非 21.8 会提醒去验 SOE 视图）
+    db_schema  [库名]      建库建表建视图（HTTP 逐条发，★不依赖任何客户端二进制★）
+    db_users   [库名]      建 center_sink(读写)/center_web(只读)，口令随机、只写 600 的 env
+    migrate_credentials    老机器：把 /etc/dga/*.env 里的 CLICKHOUSE_* 换成 DI_*
+    broker_image           构建或检查 docker_mqtt:latest
+
   组合
     all_edge               边缘机：编译 → 运行目录 → 单元 → 启用 → 验证
                            ★不含 north(结论上送)★，要送中心另跑 install_units north
     all_center             中心机：前端 + 三个中心服务
-                           ★不含 ClickHouse/建表/账号/broker 镜像★，不是"从零到能用"
+                           ★不含 DI 库/建表/账号/broker 镜像★，不是"从零到能用"
     verify                 stack.sh status
+
+  DI 库连接（不给就交互问；非交互必须给）：
+    DI_URL / DI_ADMIN_USER / DI_ADMIN_PASSWORD / DI_DB_NAME / DI_YES=1
 
   组名：edge / north / center / timers / all，也可直接写单元名。
 

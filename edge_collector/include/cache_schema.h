@@ -55,7 +55,7 @@ inline constexpr const char* CORE_POINTS[] = {
     //   ★这一组是按常规变压器负荷监测推定的，不是从参考界面读出来的★
     //   ——「负荷」页没有截图。等拿到实际页面，缺的量（电压、无功、功率因数…）
     //   继续往下追加即可：append 永远安全，见文件头。多留的列恒为 NULL，
-    //   SQLite 里不占空间、ClickHouse 里全 NULL 列压缩后近乎为零，
+    //   SQLite 里不占空间、DI 库 里全 NULL 列压缩后近乎为零，
     //   所以**宁可多留，不可漏留** —— 漏留的代价是现场采到了却没地方放。
     "load_current_a", "load_current_b", "load_current_c",
     "load_active_power", "load_rate",
@@ -98,7 +98,7 @@ inline constexpr int CACHE_SCHEMA_VERSION = 4;
 //
 // 代价是这些点变成"全网所有盒子都有的列"，哪怕现场压根没装绕组温度传感器。
 // 这个代价是可接受的：NULL 的 REAL 列在 SQLite 里不占行空间，
-// 在 ClickHouse 里全 NULL 列压缩后近乎为零。
+// 在 DI 库 里全 NULL 列压缩后近乎为零。
 //
 // ★升级路径已验证★（data_cache.cpp ensureRingSchema_locked）：
 //   已部署盒子的冻结清单短于 CORE_POINTS 时，第 3 步只校验 bit 0..4 五种气体，

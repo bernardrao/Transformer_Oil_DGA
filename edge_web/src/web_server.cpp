@@ -538,7 +538,7 @@ void WebServer::handleApiControl(const httplib::Request& req, httplib::Response&
 //        都没有         -> decision = null（前端显示"暂无"）
 //   ★任何情况下都不得在无结论时伪造 NORMAL★
 //
-// 注：本项目约定"SQL 集中在 pipeline/storage.py 便于日后换 ClickHouse"。
+// 注：本项目约定"SQL 集中在 pipeline/storage.py 便于日后换 DI 库"。
 //     此处是该约定之外的**第二处** diagnosis/review_event 查询点，迁移时勿漏。
 //     ★P3·D 后它跟着 Web 拆到了独立进程★——依旧**只 SELECT，绝不写**。多进程
 //     共用 stack.db 的并发前提是"写入方按表分离"（C++ 写 cache_ring/readings、

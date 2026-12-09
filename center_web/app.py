@@ -3,7 +3,7 @@ app.py — 中心侧 Web（Flask，★只读★）
 
 ## 结构：每页一个后端，全局的单独放
 
-    common/          全局层：ClickHouse 访问、公司作用域、异常出口
+    common/          全局层：DI 库 访问、公司作用域、异常出口
       db.py          run() / QueryError / clamp；★三条硬规矩写在这里★
       scope.py       scope_company()：没有作用域直接 400
       route.py       @api：QueryError → 503，ValueError → 400
@@ -22,7 +22,7 @@ app.py — 中心侧 Web（Flask，★只读★）
 ## 为什么不是 httplib、不是 Grafana
 
 * **httplib** 是边缘的选择，前提是"单个静态二进制、无运行时依赖、塞进采集器盒子"。
-  中心没有这个约束（已经有 ClickHouse、Python、systemd），却有边缘没有的需求：
+  中心没有这个约束（已经有 DI 库、Python、systemd），却有边缘没有的需求：
   多用户、鉴权、按公司隔离、并发分析查询。而且它的 thread-per-SSE-connection 模型
   已经让我们付过一次 502 的代价（见 edge_web/README.md）。
 * **Grafana** 零代码，但后期页面 style 统一麻烦，数千台的三级下钻/工单列表也正是

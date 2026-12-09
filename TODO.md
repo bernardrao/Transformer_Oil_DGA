@@ -80,11 +80,11 @@ cache_ring 本就每台每轮写一行，两种方案写的行数**完全一样*
 删除门槛会因此变成三条水位线(cache / diagnosis / review_event 都要满足)。
 
 ### ~~center_sink · history 归档消费端~~ ✅ 已落地并端到端验证（2026-07-27）
-> P1 切了第一刀：**history 流 → ClickHouse 归档 + 报警 SOE 派生**，端到端跑通。
+> P1 切了第一刀：**history 流 → DI 库 归档 + 报警 SOE 派生**，端到端跑通。
 > C（diagnosis/review_event 上送）**有意推后**（碰 edge_diagnose 召回关键 Python，单独一刀）。
 
 已落地：
-- **ClickHouse schema** `center_sink/clickhouse/schema.sql`：`center.readings`
+- **DI 库 schema** `center_sink/di/schema.sql`：`center.readings`
   (ReplacingMergeTree，★去重按业务键 company/station/transformer/ts★——QoS1 至少一次会
   重投、cursor 环重建会归零，都不能当身份) + `center.alert_events` **视图**(窗口函数
   `lagInFrame` 按变压器相邻行 diff 出 SOE，★幂等可重算,不做有状态消费循环★)。
@@ -95,8 +95,8 @@ cache_ring 本就每台每轮写一行，两种方案写的行数**完全一样*
   抽数值列(★GOOD 才有值,缺失/坏质量 NULL,绝不补 0★) + 双掩码 + 全量 points_raw → 批量
   JSONEachRow 灌库(纯标准库,无第三方 CH 客户端)。**无状态**(去重交 ReplacingMergeTree)。
   ★归档语义:保留所有样本、按点标质量,不套 collector_bridge 的"五气缺一即丢"(那是喂诊断)★。
-  离线自测 7/7(`--selftest`)。连接参数走环境变量(MQTT_BROKER/PORT、CLICKHOUSE_*)。
-- **端到端实测**(本机 mosquitto docker :15631 + 本机 ClickHouse:8123)：停采集器→起 broker→
+  离线自测 7/7(`--selftest`)。连接参数走环境变量(MQTT_BROKER/PORT、DI_*)。
+- **端到端实测**(本机 mosquitto docker :15631 + 本机 DI 库:8123)：停采集器→起 broker→
   起消费端(先订阅)→起采集器排空 backlog。灌 13 万+行、掩码非零 2.4 万+行；SOE 视图:
   **T3 恒 mask=266 → 仅 1 条事件**(持续报警不刷屏)，T2 锯齿越 c2h2=2 边界 → 6158 条真跳变
   (含 alarm 级 0↔2，★现网观测到二级报警路径,不只单测★)。FINAL 去重掉 QoS1 重投重复行。
@@ -105,7 +105,7 @@ cache_ring 本就每台每轮写一行，两种方案写的行数**完全一样*
 - `_replay:done` 控制帧(边缘每次续传结束发一条)曾被消费端误计"解析失败"。**一条数据没丢**,
   已修:识别 `_replay` 跳过、单独计"控制帧"。
 - 突发排空时测试 broker(`persistence false` + 默认队列 1000)丢过 ~78k 行(队列溢出);
-  **重放即补回**(实测 ClickHouse 129028→132039),★生产用 persistence=true + 持久订阅即不丢★
+  **重放即补回**(实测 DI 库 129028→132039),★生产用 persistence=true + 持久订阅即不丢★
   (见"部署要求")。边缘 send_cursor 以 broker-PUBACK 为界推进,是既定语义(见 A)。
 
 ### ~~P1 收尾 · 可靠性 + 保留期 + 权限~~ ✅ 已完成（2026-07-27）
@@ -141,14 +141,14 @@ cache_ring 本就每台每轮写一行，两种方案写的行数**完全一样*
 - ~~固化为 systemd 服务~~ ✅ 已做
 - ~~buf 无界~~ ✅ 已由 broker 在途窗口背压解决（buf ≤ max_inflight）
 - ~~center.readings 无 TTL~~ ✅ 已加 3 年
-- ~~ClickHouse 用 default 超级用户~~ ✅ 已切最小权限 `center_sink`
+- ~~DI 库 用 default 超级用户~~ ✅ 已切最小权限 `center_sink`
 - **C · 结论上送**（下一刀）：diagnosis/review_event 走 MQTT → 消费端加订阅入库。
 - 密码仍以明文放在 systemd Environment(已 600)；更严格可换 systemd credentials / 密钥管理。
 
 <details><summary>（历史记录）以下是本轮修复前的遗留描述</summary>
 
 - **★消费端有崩溃丢数据窗口(零漏报要求,下一刀必做)★**：paho-v1 在 `on_message` 返回后即
-  发 PUBACK,但那时行还只在内存 buf、未落 ClickHouse;边缘又已凭同一个 broker-PUBACK 推进
+  发 PUBACK,但那时行还只在内存 buf、未落 DI 库;边缘又已凭同一个 broker-PUBACK 推进
   send_cursor。**消费端一崩,in-flight buf 里的行:broker 认为已投、边缘认为已送,无人重发**
   —— 这跟 78k 那次同类,但**换 persistence=true 也堵不住**(缺口在 broker 下游)。对报警:
   level-on-every-row 抗**单行**丢(下一行重申电平),但一次全瞬态报警(SET+CLEAR 落在同一丢失
@@ -157,15 +157,15 @@ cache_ring 本就每台每轮写一行，两种方案写的行数**完全一样*
   SINCE 重放(则边缘 cursor 不能是"中心已收"的唯一记录)。现消费端不记游标、不检缺口,两条恢复
   路都没有。★这是下一刀的可靠性需求,别塞进本刀免得弄坏已跑通的部分★。
 - **消费端固化为 systemd 服务**(现在是手起 nohup;broker docker 也需固化/或换生产 broker)。
-- **buf 无界**:灌库失败把行放回 buf 无限重试;ClickHouse 持续宕 + 突发时 buf 会涨爆 → 需上限/落盘。
+- **buf 无界**:灌库失败把行放回 buf 无限重试;DI 库 持续宕 + 突发时 buf 会涨爆 → 需上限/落盘。
 - **center.readings 无 TTL**:ReplacingMergeTree 随边缘环循环只增不减,须加保留期 TTL。
-- ClickHouse `default` 用户密码在环境里(CLICKHOUSE_PASSWORD),生产应建最小权限专用用户。
+- DI 库 `default` 用户密码在环境里(DI_PASSWORD),生产应建最小权限专用用户。
 - **C · 结论上送**(下条)：diagnosis/review_event 走 MQTT → 消费端加订阅相应主题入库。
 
 </details>
 
 ### ~~C · 结论上送~~ ✅ 已完成并端到端验证（2026-07-27）
-`diagnosis` / `review_event` 经 MQTT 回传中心，落 ClickHouse。**三条北向流全打通**。
+`diagnosis` / `review_event` 经 MQTT 回传中心，落 DI 库。**三条北向流全打通**。
 
 - **边缘上送端** `edge_diagnose/pipeline/result_uploader.py`（新）：只读那两张表 + 只写
   `upload_cursor`，**不碰任何诊断逻辑**。★可靠性做法与 C++ `doReplay` 对齐★——整块等
@@ -752,7 +752,7 @@ OpenBridge，要么接受两侧不同风格。★这是待决事项不是疏忽�
 后者是 center_web 早期 Alpine 版原样搬来的，**只有静态前端，没有后端、没有服务**。
 
 接线时要注意（详见 `adv_edge_web/README.md`）：
-1. `center.js` 的取数路径查的是 **ClickHouse**，边缘盒子上没有，必须在 SQLite 上重实现。
+1. `center.js` 的取数路径查的是 **DI 库**，边缘盒子上没有，必须在 SQLite 上重实现。
 2. 查询要按台数收敛，不能对历史表做"每台取最新一行"。
 3. 召回红线原样带过去（无结论→"暂无结论"、工单优先于诊断、alarm 优先、503 显形）。
 4. ~~`style.css` / `alpine.js` 与 `edge_web/` 分叉未决~~ —— **已消解**，见下。
@@ -768,7 +768,7 @@ OpenBridge，要么接受两侧不同风格。★这是待决事项不是疏忽�
 Vite 静态构建 + 后端托管 dist（★运行时无 Node，边缘盒子上尤其重要★）、
 `:root[data-theme]` 主题（★EP 令牌特异度坑★）、Playwright 渲染回归。
 
-★三处不能照抄★：① 数据源要在边缘 SQLite 上重实现（盒子上没有 ClickHouse）；
+★三处不能照抄★：① 数据源要在边缘 SQLite 上重实现（盒子上没有 DI 库）；
 ② `company` 作用域在单台盒子上没意义，要换成"本机身份"；
 ③ 布局是竖屏单列，中心那套横屏侧边栏骨架要重写 —— **只有工程结构可复用**。
 现有 `www/`（Alpine 拷贝）是待替换品，不是起点。
@@ -1080,7 +1080,7 @@ render_check [K] 守这两条，外加"底栏必须跟着当前选中的那台�
 用户拍板（2026-07-31）：各自单独建表、单独存放；原始图谱/波形单独存为文件、
 定期删除；**一般只把计算值传回中心**。
 
-已落地：`center_sink/clickhouse/schema_waveform.sql` →
+已落地：`center_sink/di/schema_waveform.sql` →
 `center.pd_features` / `center.vib_features`，长表（`subsystem` + `channel_no`），
 通道号沿用界面全局编号（通道一..十六）。
 
@@ -1487,7 +1487,7 @@ broker → 应用那段由中心侧自己负责(持久化订阅/消费确认)。
 - **61850 对象引用是演示命名**:须按厂家 ICD/CID 替换。**现场接入第一件事**,
   不换的话点表对不上 = 采不到数(不是漏报,是完全无数据,会立刻发现)。
 - **中心侧算法未接线**:`center_diagnose/` 的四个模型只被自己的 `tests/test_pipeline.py`
-  调用,**没有任何服务在生产路径上跑它们**。中心已经有数据(ClickHouse),但没有消费方。
+  调用,**没有任何服务在生产路径上跑它们**。中心已经有数据(DI 库),但没有消费方。
   ⏸ 接线本身不难,但接上去也只是把数据喂给**随机初始化未训练**的模型,输出无意义——
   所以它实际卡在 P2 的标定数据上,见「待定」。
 
@@ -1870,7 +1870,7 @@ T2 的乙炔在 **1.66 ~ 2.26** 之间来回摆，而新的 `alarm = 2` 正好�
 永远不会让报警晚出现 —— 调它是安全的，这一点值得写在脸上。
 
 **★按"拍"不按"秒"，而且这不是将就★**
-ClickHouse 21.8 的 `RANGE + INTERVAL` 帧对 `DateTime64` **未实现**（实测直接报错），
+DI 库 21.8 的 `RANGE + INTERVAL` 帧对 `DateTime64` **未实现**（实测直接报错），
 只能用 `ROWS`。一开始我把这当成被迫的妥协，其实方向反了：定成"5 分钟"在
 **真机色谱一小时一拍**的节奏下等于下一拍就放行、完全不过滤，只在 5 秒一拍的
 模拟器上有效；"连续 5 拍正常"在任何采样节奏下都是同一句话，也是仪表行业的通用写法。
@@ -1893,7 +1893,7 @@ SET 必须在第一拍／相邻两拍换位时两个位都要在（★`groupBitO
 **★其实是三处，第三处最容易忘：线上部署态★**
 `schema.sql` 写的是 `CREATE VIEW IF NOT EXISTS` —— 对**已存在**的视图它是
 **静默空操作**。重跑整份 schema.sql 不报错、不生效，线上留着旧的无去抖版本，
-而文件里明明是新的。（同 `clickhouse-mv-frozen-select` 那条"物化视图冻结 SELECT"
+而文件里明明是新的。（同 `DI 库-mv-frozen-select` 那条"物化视图冻结 SELECT"
 的普通视图版；视图是派生的，`DROP` 不丢数据。）
 所以测试加了 ①′：拿 `SHOW CREATE VIEW` 与 schema.sql 对账（保持窗的 N 与
 `groupBitOr` 都要在）。变异验证：把线上视图退回旧版 → 2 条红。

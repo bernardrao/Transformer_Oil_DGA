@@ -1,11 +1,11 @@
 """
-common/db.py — ClickHouse 只读访问层（全局，所有页面共用）
+common/db.py — DI 库 只读访问层（全局，所有页面共用）
 
 ## ★三条硬规矩，写任何新查询前先读★
 
 1. **不许扫历史表**
    总览类查询一律走 `center.current_state` / `center.current_diagnosis`
-   （每台恰好一行，见 `center_sink/clickhouse/schema_current.sql`）。
+   （每台恰好一行，见 `center_sink/di/schema_current.sql`）。
    对 `center.readings` 做"每台取最新一行"是**全表扫**：实测 3 台/6 天就要读
    273,005 行、164ms；3000 台/3 年外推 ≈ 189 秒。★而这在 3 台上完全看不出来★——
    功能测试全绿，到现场才炸。
@@ -28,15 +28,15 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, List, Optional
 
-CH_URL = os.environ.get("CLICKHOUSE_URL", "http://localhost:8123")
-CH_USER = os.environ.get("CLICKHOUSE_USER", "default")
-CH_PASSWORD = os.environ.get("CLICKHOUSE_PASSWORD", "")
-CH_DB = os.environ.get("CLICKHOUSE_DB", "center")
+DI_URL = os.environ.get("DI_URL", "http://localhost:8123")
+DI_USER = os.environ.get("DI_USER", "default")
+DI_PASSWORD = os.environ.get("DI_PASSWORD", "")
+DI_DB = os.environ.get("DI_DB", "center")
 
 _SETTINGS = {
     # 21.8 的窗口函数（报警 SOE 用 lagInFrame）是实验特性，读也要带开关
     "allow_experimental_window_functions": "1",
-    # ★64 位整数不要加引号★ ClickHouse 默认把 UInt64/Int64 输出成 **字符串**
+    # ★64 位整数不要加引号★ DI 库 默认把 UInt64/Int64 输出成 **字符串**
     # （避免 JS 的 2^53 精度问题）。于是 count() 回来是 "3" 而不是 3 ——
     # 前端 `if (n > 0)`、`a + b` 全部静默出错（"3" > 0 是 false，"3"+"1" 是 "31"）。
     # 本项目的 64 位值只有计数和 edge_id，都远不到 2^53，关掉更安全。
@@ -49,18 +49,18 @@ MAX_LIMIT = 500
 
 
 class QueryError(RuntimeError):
-    """ClickHouse 侧的失败。★路由层必须把它变成 503，绝不能吞成空数据★
+    """DI 库 侧的失败。★路由层必须把它变成 503，绝不能吞成空数据★
        —— 空数据和"查不到"在界面上长得一样，含义却天差地别。"""
 
 
 def run(sql: str, params: Optional[Dict[str, Any]] = None) -> List[Dict]:
     """执行查询，返回 dict 列表（JSONEachRow）。"""
     q = dict(_SETTINGS)
-    q.update({"database": CH_DB, "user": CH_USER, "password": CH_PASSWORD})
-    # ClickHouse 的服务端参数化：{name:Type}，由服务端做转义 —— ★不要字符串拼接★
+    q.update({"database": DI_DB, "user": DI_USER, "password": DI_PASSWORD})
+    # DI 库 的服务端参数化：{name:Type}，由服务端做转义 —— ★不要字符串拼接★
     for k, v in (params or {}).items():
         q[f"param_{k}"] = str(v)
-    url = CH_URL + "/?" + urllib.parse.urlencode(q)
+    url = DI_URL + "/?" + urllib.parse.urlencode(q)
     body = (sql.rstrip().rstrip(";") + " FORMAT JSONEachRow").encode("utf-8")
     req = urllib.request.Request(url, data=body, method="POST")
     try:
@@ -68,8 +68,8 @@ def run(sql: str, params: Optional[Dict[str, Any]] = None) -> List[Dict]:
             text = resp.read().decode("utf-8")
     except urllib.error.HTTPError as e:
         raise QueryError(e.read().decode("utf-8", "replace")[:500]) from e
-    except Exception as e:                     # 连不上 ClickHouse
-        raise QueryError(f"ClickHouse 不可达: {e}") from e
+    except Exception as e:                     # 连不上 DI 库
+        raise QueryError(f"DI 库 不可达: {e}") from e
     return [json.loads(ln) for ln in text.splitlines() if ln.strip()]
 
 

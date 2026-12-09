@@ -11,7 +11,7 @@ api/overview.py — 总览页后端  ↔  frontend/src/pages/index.vue
 """
 from flask import request
 
-from ..common.db import CH_DB, clamp, run, where_company
+from ..common.db import DI_DB, clamp, run, where_company
 from ..common.route import api, page_blueprint
 from ..common.scope import scope_company
 
@@ -34,7 +34,7 @@ def overview():
                countIf(event_warn != 0 AND event_alarm = 0)   AS warn_only,
                countIf(event_warn = 0 AND event_alarm = 0)    AS normal,
                max(ts)                                        AS latest_ts
-        FROM {CH_DB}.current_state FINAL
+        FROM {DI_DB}.current_state FINAL
         WHERE {where}
     """, p)
     out = rows[0] if rows else {"total": 0, "alarm": 0, "warn_only": 0,
@@ -44,7 +44,7 @@ def overview():
     # 工单本身低基数（一台一次故障才两行），暂不为它单建当前状态表；
     # ★若日后工单量级上来，这里会变成扫描点，先量再优化★
     w2, p2 = where_company(scope_company())
-    r2 = run(f"SELECT count() AS open_reviews FROM {CH_DB}.open_reviews WHERE {w2}", p2)
+    r2 = run(f"SELECT count() AS open_reviews FROM {DI_DB}.open_reviews WHERE {w2}", p2)
     out["open_reviews"] = r2[0]["open_reviews"] if r2 else 0
     return out
 
@@ -60,7 +60,7 @@ def stations():
                countIf(event_alarm != 0)                    AS alarm,
                countIf(event_warn != 0 AND event_alarm = 0) AS warn_only,
                max(ts)                                      AS latest_ts
-        FROM {CH_DB}.current_state FINAL
+        FROM {DI_DB}.current_state FINAL
         WHERE {where}
         GROUP BY company_id, station_id
         ORDER BY alarm DESC, warn_only DESC, station_id
@@ -95,7 +95,7 @@ def transformers():
 
     limit = clamp(request.args.get("limit"), 100)
     offset = max(0, int(request.args.get("offset") or 0))
-    total = run(f"SELECT count() AS n FROM {CH_DB}.current_state FINAL WHERE {where}", p)
+    total = run(f"SELECT count() AS n FROM {DI_DB}.current_state FINAL WHERE {where}", p)
     rows = run(f"""
         SELECT company_id, station_id, transformer_id, ts,
                h2, ch4, c2h6, c2h4, c2h2, oil_temp, oil_level,
@@ -105,7 +105,7 @@ def transformers():
                load_current_a, load_current_b, load_current_c,
                load_active_power, load_rate,
                event_warn, event_alarm
-        FROM {CH_DB}.current_state FINAL
+        FROM {DI_DB}.current_state FINAL
         WHERE {where}
         ORDER BY event_alarm DESC, event_warn DESC, station_id, transformer_id
         LIMIT {limit} OFFSET {offset}

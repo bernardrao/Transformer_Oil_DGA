@@ -1,8 +1,8 @@
 [Unit]
 Description=center_web 中心侧 Web（Flask，只读；总览/报警事件/复检工单）
-# 只依赖 ClickHouse。★不要反向依赖 consumer★：Web 挂了不能影响入库，
+# 只依赖 DI 库。★不要反向依赖 consumer★：Web 挂了不能影响入库，
 # 入库停了 Web 也应照常显示"数据时刻"停滞 —— 这正是要看见的故障现象。
-After=network-online.target clickhouse-server.service
+After=network-online.target skd-server.service
 Wants=network-online.target
 StartLimitIntervalSec=0
 
@@ -19,8 +19,8 @@ WorkingDirectory=@SRC@
 # 合成一个文件里两组同名变量，systemd 只留最后一组 —— 两个服务会
 # 拿到"张冠李戴"的用户名+口令，表现是 403/Authentication failed。
 EnvironmentFile=-/etc/dga/center-web.env
-Environment=CLICKHOUSE_URL=http://localhost:8123
-Environment=CLICKHOUSE_DB=center
+Environment=DI_URL=http://localhost:8123
+Environment=DI_DB=center
 Environment=CENTER_WEB_PORT=15690
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/python3 -m center_web.app

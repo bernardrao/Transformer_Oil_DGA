@@ -1,6 +1,6 @@
 -- schema_waveform.sql — 局放（含噪声）与振动的**特征值**表
 --
--- 用法：clickhouse-client --password "$CH_PW" --multiquery < schema_waveform.sql
+-- 用法：bash scripts/install.sh db_schema
 --
 -- ═══════════════════════════════════════════════════════════════════════════
 --  ★中心只收特征值，不收原始图谱/波形★

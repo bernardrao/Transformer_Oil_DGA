@@ -6,7 +6,7 @@
 ═══════════════════════════════════════════════════════════════════════════
 中心侧不存报警事件，靠"相邻行掩码 diff"现算。而它有**两个实现**：
 
-  · `center_sink/clickhouse/schema.sql` 的 `center.alert_events` 视图 —— 人工排查用；
+  · `center_sink/di/schema.sql` 的 `center.alert_events` 视图 —— 人工排查用；
   · `center_web/api/alerts.py` 内联的那段 SQL           —— 页面用（视图挡谓词下推，
     3000 台会把页面拖死，所以页面必须自己内联、先切时间再开窗）。
 
@@ -47,22 +47,31 @@ if _ROOT not in sys.path:
 TEST_DB = "center_soe_test"
 
 # ★口令不写进仓库★ 由环境变量或凭据文件给：
-#     export CLICKHOUSE_PASSWORD=...   或   . /etc/dga/center-web.env
+#     export DI_PASSWORD=...   或   . /etc/dga/center-web.env
 # ★缺口令时明确退出，不静默跳过★ —— 静默跳过的测试和通过的测试在汇总里长得
 # 一模一样，而这份测试守的是 SOE 去抖会不会把复位吃掉（B 段），
 # 那条一旦回归，现场看到的是"报警永远不消"，没有任何一行报错。
-if not os.environ.get("CLICKHOUSE_PASSWORD"):
-    print("✗ 未配置 CLICKHOUSE_PASSWORD —— 本测试需要一个可建库的 ClickHouse 账号。")
-    print("  给法：export CLICKHOUSE_PASSWORD=...  或  . /etc/dga/center-web.env")
+if not os.environ.get("DI_PASSWORD"):
+    print("✗ 未配置 DI_PASSWORD —— 本测试需要一个可建库的 DI 库 账号。")
+    print("  给法：export DI_PASSWORD=...  或  . /etc/dga/center-web.env")
     print("  ★这是「没跑」，不是「通过」★")
     sys.exit(2)
 
-os.environ["CLICKHOUSE_DB"] = TEST_DB          # ★必须在 import db 之前★
+os.environ["DI_DB"] = TEST_DB          # ★必须在 import db 之前★
 
 from center_web.common import db                                    # noqa: E402
 from center_web.api.alerts import SOE_HOLD_SAMPLES                  # noqa: E402
 
-SCHEMA_SQL = os.path.join(_ROOT, "center_sink", "clickhouse", "schema.sql")
+# ★这条断言挡的是"测试跑到生产库上去"★
+# 上面那行 os.environ["DI_DB"] 与 db.py 里读环境变量的那行**必须同名**。
+# 一旦哪次改名只改了一边（比如 DI_DB 改成别的而这里没跟上），db.DI_DB 会**静默
+# 回落到默认值 center** —— 而本文件接下来要 DROP/CREATE 一串表和视图。
+# 那就是 2026 年那次 `DROP TABLE center.readings` 的翻版：没有报错，只有数据没了。
+assert db.DI_DB == TEST_DB, (
+    f"★拒绝运行★ 期望测试库 {TEST_DB}，实际 db.DI_DB={db.DI_DB!r}。"
+    "说明环境变量名两边对不上了，再跑下去会在生产库上建表删表。")
+
+SCHEMA_SQL = os.path.join(_ROOT, "center_sink", "di", "schema.sql")
 ALERTS_PY = os.path.join(_ROOT, "center_web", "api", "alerts.py")
 
 BIT1 = 2            # 某个低位（气体越限类）
@@ -139,9 +148,9 @@ def api_sql(table, hours):
     if not m:
         raise SystemExit("alerts.py 里找不到那段内联 SQL —— ★它改了写法，本测试必须跟着改★")
     tmpl = m.group(1)
-    ns = {"CH_DB": table.rsplit(".", 1)[0], "where": "1=1", "hours": hours,
+    ns = {"DI_DB": table.rsplit(".", 1)[0], "where": "1=1", "hours": hours,
           "limit": 10000, "offset": 0, "SOE_HOLD_SAMPLES": SOE_HOLD_SAMPLES}
-    # 源里写的是 {CH_DB}.readings；临时库的表也叫 readings，天然对上
+    # 源里写的是 {DI_DB}.readings；临时库的表也叫 readings，天然对上
     return eval('f"""' + tmpl.replace('"""', '') + '"""', {}, ns)
 
 
@@ -155,8 +164,8 @@ def ddl(sql):
     而且它会把 `database=` 指到还不存在的临时库上（第一版就栽在这）。"""
     import urllib.parse
     import urllib.request
-    url = db.CH_URL + "/?" + urllib.parse.urlencode(
-        {"user": db.CH_USER, "password": db.CH_PASSWORD, "database": "default"})
+    url = db.DI_URL + "/?" + urllib.parse.urlencode(
+        {"user": db.DI_USER, "password": db.DI_PASSWORD, "database": "default"})
     req = urllib.request.Request(url, data=sql.encode("utf-8"), method="POST")
     with urllib.request.urlopen(req, timeout=60) as resp:
         return resp.read().decode("utf-8", "replace")
@@ -182,7 +191,7 @@ def main():
     # schema.sql 写的是 `CREATE VIEW IF NOT EXISTS` —— 对**已存在**的视图它是
     # 静默空操作：重跑 schema.sql 不报错、不生效，线上留着旧的无去抖版本。
     # 于是"两处一起改"变成了三处，而第三处（部署态）没有任何东西守。
-    # ★重新部署这个视图必须先 DROP 再 CREATE★（同 clickhouse-mv-frozen-select 那条坑的普通视图版）。
+    # ★重新部署这个视图必须先 DROP 再 CREATE★（同 DI 库-mv-frozen-select 那条坑的普通视图版）。
     live = ddl("SHOW CREATE VIEW center.alert_events")
     chk("groupBitOr" in live,
         "线上视图里有 groupBitOr —— ★没有就是 schema.sql 改了但没重新部署★"

@@ -49,7 +49,7 @@
 | ② 阈值来源 | `standards/` + 生成器 | 配置期展开 | 三份生成物 + 按台覆盖 | 这台该用哪把梯子 |
 | ③ 判别流水线 | `edge_diagnose/` | 快照/趋势两种 | `diagnosis` + `review_event` | 是否放行、往哪个方向复检 |
 | ④ 速率判据 | `rate_baseline.py` | 有（留基线） | `diagnosis(job_type='rate')` | 涨得快不快 |
-| ⑤ 中心侧 | ClickHouse + `center_web` | 派生 | SOE 事件流 / 当前状态 | 什么时候变的 |
+| ⑤ 中心侧 | DI 库 + `center_web` | 派生 | SOE 事件流 / 当前状态 | 什么时候变的 |
 
 **为什么要分层，而不是做成一个"总判据"**：各层的输入条件完全不同 ——
 ①只有当前这一拍、③要五种气体齐、④要 30 天前的基线。合成一个的结果是
@@ -350,7 +350,7 @@ D-S 不参与放行，所以它标定得好不好都破坏不了闸门的召回�
 | 铭牌（电压/油量…） | 两份 `stack.json` 的 `devices[].nameplate` | 重跑生成器（按台覆盖跟着变）；★不许编占位值★ |
 | 三比值规则 / 正常带 | `config/dga_params.json` | 必须跑 `edge_diagnose/tests` 回归 |
 | 速率窗口阈值 | `stack.json` 的 `rate_limits` | 基线保留期必须仍大于月窗 |
-| SOE 去抖拍数 | `center_web/api/alerts.py` **与** `center_sink/clickhouse/schema.sql` | ★两处必须一起改★，且视图要 DROP 再 CREATE |
+| SOE 去抖拍数 | `center_web/api/alerts.py` **与** `center_sink/di/schema.sql` | ★两处必须一起改★，且视图要 DROP 再 CREATE |
 
 ---
 

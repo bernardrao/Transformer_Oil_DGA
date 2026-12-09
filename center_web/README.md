@@ -4,7 +4,7 @@
 端口 `15690`，服务 `center-web.service`。
 
 ```
-ClickHouse(center.*) ──SELECT──▶ common/db.py ──▶ api/<页面>.py ──▶ app.py(Flask)
+DI 库(center.*) ──SELECT──▶ common/db.py ──▶ api/<页面>.py ──▶ app.py(Flask)
       ▲                            只读账号 center_web              │
       └── center_sink 消费端写入（本服务不参与写）                    ▼
                                                     frontend/dist（Vue 构建产物）
@@ -189,7 +189,7 @@ Svelte 4→5 刚推倒重写过反应式模型，对以年计、1~2 人维护的
 
 ## 六、故障要看得见
 
-`common/route.py` 的 `@api` 在 ClickHouse 出问题时返回 **503**，
+`common/route.py` 的 `@api` 在 DI 库 出问题时返回 **503**，
 **绝不返回空数据装作正常**——空数据和"查不到"在界面上长得一样，含义天差地别。
 
 无诊断结论时显示**"暂无结论"**，★绝不显示"正常"★（没判过 ≠ 判过且正常）。
@@ -262,7 +262,7 @@ RESUME 重放乱序）见 `TODO.md`「报警事件 SOE 物化」。
 
 按"拍"不按"秒"是有意的：真机色谱可能一小时一拍，"5 分钟"在那种节奏下等于不过滤。
 
-★同一份逻辑在 `center_sink/clickhouse/schema.sql` 的 `alert_events` 视图里还有一份★
+★同一份逻辑在 `center_sink/di/schema.sql` 的 `alert_events` 视图里还有一份★
 （视图挡谓词下推，页面不能直接用它）。两处必须一起改，
 由 `test/soe_debounce_check.py` 在一次性数据库上逐行对账。
 

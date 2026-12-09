@@ -5,8 +5,7 @@
 -- 对**已存在**的表是空操作 —— 光跑那两个文件，线上库一列都不会多。
 -- 全新部署跑 schema.sql + schema_current.sql 即可，不需要本文件。
 --
--- 用法（21.8 的 HTTP 不收多语句，必须走 clickhouse-client）：
---   clickhouse-client --password "$CH_PW" --multiquery < migrate_v4_reserved.sql
+-- 用法：bash scripts/install.sh db_schema（它会连这个迁移脚本一起逐条发）
 --
 -- 幂等：ADD COLUMN IF NOT EXISTS + DROP/CREATE VIEW，重复跑无害。
 

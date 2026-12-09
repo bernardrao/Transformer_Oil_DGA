@@ -11,7 +11,7 @@ api/reviews.py — 复检工单后端  ↔  frontend/src/pages/reviews/index.vue
 """
 from flask import request
 
-from ..common.db import CH_DB, clamp, run, where_company
+from ..common.db import DI_DB, clamp, run, where_company
 from ..common.route import api, page_blueprint
 from ..common.scope import scope_company
 
@@ -27,7 +27,7 @@ def open_reviews():
     where, p = where_company(scope_company())
     limit = clamp(limit, 100)
     offset = max(0, int(offset or 0))
-    total = run(f"SELECT count() AS n FROM {CH_DB}.open_reviews WHERE {where}", p)
+    total = run(f"SELECT count() AS n FROM {DI_DB}.open_reviews WHERE {where}", p)
     # open_reviews 视图不带 ingest_ts，这里就地重算同样的聚合并带上它
     rows = run(f"""
         SELECT company_id, station_id, transformer_id, item_id,
@@ -36,7 +36,7 @@ def open_reviews():
                argMax(diagnosis_id, edge_id)  AS diagnosis_id,
                max(edge_id)                   AS last_edge_id,
                max(ingest_ts)                 AS last_ingest_ts
-        FROM {CH_DB}.review_event
+        FROM {DI_DB}.review_event
         WHERE {where}
         GROUP BY company_id, station_id, transformer_id, item_id
         HAVING status = 'OPEN'

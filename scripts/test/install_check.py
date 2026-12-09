@@ -33,7 +33,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 INSTALL_SH = os.path.join(_ROOT, "scripts", "install.sh")
 TPL_DIR = os.path.join(_ROOT, "scripts", "systemd")
 
-#: 口令/密钥长什么样。★连占位符都不许有★ —— 模板里出现 `CLICKHOUSE_PASSWORD=`
+#: 口令/密钥长什么样。★连占位符都不许有★ —— 模板里出现 `DI_PASSWORD=`
 #: 哪怕值是空的，也会诱导人"就在这儿填一下"，然后被 git 记下来。
 SECRET_PAT = re.compile(
     r"(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY)\s*=", re.I)
@@ -177,6 +177,58 @@ def main():
             "凭据目录不在源码树里")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+    # ═══════════════════════════════════════════════════════════════════
+    hdr("⑧ 演示环境那组函数（★全程不连库★，只验不依赖库的那一半）")
+    # ★这一组是纯静态检查★：db_schema / db_users 真要连库，而回归不该依赖
+    # 现场有没有一个能登录的库 —— 2026-12-09 本机的库口令就失效了，
+    # 要是把"连得上"写成断言，这条测试会在一台好机器上无缘无故地红。
+    for fn in ("preflight", "db_check", "db_schema", "db_users",
+               "migrate_credentials", "broker_image",
+               "all_demo", "demo_stop", "demo_purge"):
+        rc, out = sh(f'declare -F {fn} >/dev/null && echo yes')
+        chk(rc == 0 and "yes" in out, f"{fn} 存在且可被 source 后调用")
+
+    rc, out = sh("echo $DI_URL::$DI_ADMIN_USER::$DI_DB_NAME::$DI_YES")
+    chk("http" in out and "center" in out, "DI_* 默认值能解析出来")
+
+    # ★建表脚本必须能被逐条拆开★ 库的 HTTP 接口不收多语句，拆错了就是
+    # "建了一半"：表在、视图没有，而页面只在查到视图时才报错。
+    import re as _re
+    for f in ("schema.sql", "schema_current.sql", "schema_waveform.sql"):
+        p = os.path.join(_ROOT, "center_sink", "di", f)
+        if not os.path.exists(p):
+            print(f"  · 提示：没有 {f}，跳过（不是通过）")
+            continue
+        s = open(p, encoding="utf-8").read()
+        body = "\n".join(l for l in s.split("\n") if not l.lstrip().startswith("--"))
+        stmts = [x.strip() for x in body.split(";") if x.strip()]
+        chk(len(stmts) > 0, f"{f} 能拆出 {len(stmts)} 条语句")
+        # 每条都该以某个 DDL/SET 关键字开头；不是的话就说明被切断在语句中间
+        bad = [x[:40] for x in stmts
+               if not _re.match(r"(?i)^(SET|CREATE|ALTER|DROP|INSERT|OPTIMIZE|RENAME)\b", x)]
+        chk(not bad, f"{f} 没有被切断在语句中间" + (f"（可疑：{bad[:2]}）" if bad else ""))
+
+    # ★库名改写必须改干净★ 演练库要能完全替掉写死的 center. 前缀，
+    # 漏一处就是"演练脚本往生产库里建表"。
+    p = os.path.join(_ROOT, "center_sink", "di", "schema.sql")
+    if os.path.exists(p):
+        s = open(p, encoding="utf-8").read()
+        body = "\n".join(l for l in s.split("\n") if not l.lstrip().startswith("--"))
+        t = _re.sub(r"\bcenter\.", "scratch_db.", body)
+        t = _re.sub(r"(DATABASE IF NOT EXISTS )center\b", r"\1scratch_db", t)
+        chk(not _re.search(r"\bcenter\b", t), "schema.sql 的库名能被整体改写到演练库")
+
+    # ★demo_stop 必须停定时器★ 这是 stack.sh stop 漏掉的那两个：
+    # 只停服务的话，它们到点照样起来读写库，而界面上看一切都"停了"。
+    src = open(INSTALL_SH, encoding="utf-8").read()
+    body = src[src.index("demo_stop()"):]
+    chk("dga-rate-baseline.timer" in body and "dga-db-maintenance.timer" in body,
+        "demo_stop 里点名停了两个定时器")
+    # ★demo_purge 必须有确认★ 它要整库 DROP，不能一跑就删
+    pur = src[src.index("demo_purge()"):]
+    chk("DI_YES" in pur and "read -r" in pur, "demo_purge 有二次确认（或显式 DI_YES=1）")
+    chk("DROP DATABASE IF EXISTS" in pur, "demo_purge 的 DROP 带 IF EXISTS")
 
     print("\n" + "=" * 74)
     print(f"通过 {_pass} / 失败 {_fail}")

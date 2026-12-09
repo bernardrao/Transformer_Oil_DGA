@@ -11,8 +11,9 @@
 -- ★这必须是 center_web 的第一次提交★：之后写的每个端点，要么查这里、要么查历史表；
 -- 查历史表的那些在 3 台上**看起来完全正常**，等到了现场才暴露。
 --
--- 用法（21.8 的 HTTP 不收多语句，必须走 clickhouse-client）：
---   clickhouse-client --password "$CH_PW" --multiquery < schema_current.sql
+-- 用法：bash scripts/install.sh db_schema
+--   （HTTP 不收多语句，该函数逐条拆开发，并全程共用一个 session_id ——
+--    否则 schema.sql 顶部那条 SET 传不到后面建视图的语句上）
 
 -- ── ① 采集当前值 ─────────────────────────────────────────────────────────────
 -- ★ORDER BY 只到 transformer、**不含 ts**★ —— 这正是与 center.readings 的区别所在：
@@ -53,7 +54,7 @@ ENGINE = ReplacingMergeTree(ts)          -- 版本列 = ts：留时间最新的�
 ORDER BY (company_id, station_id, transformer_id);
 
 -- ── ② 当前诊断结论 ───────────────────────────────────────────────────────────
--- ★不能与 ① 合成一张表★：ClickHouse 的物化视图是**绑定单一源表**的，
+-- ★不能与 ① 合成一张表★：DI 库 的物化视图是**绑定单一源表**的，
 -- readings 与 diagnosis 是两个源，必须两张 MV、两张目标表。
 --
 -- ★版本列用 edge_id 而不是 run_ts★：run_ts 是 Python 写的**本地时间字符串**

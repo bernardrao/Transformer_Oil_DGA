@@ -1,6 +1,6 @@
 # 变压器油中溶解气体（DGA）在线监测与诊断
 
-边缘采集（C++）→ 边缘诊断（Python）→ 中心汇聚（ClickHouse）→ 只读看板（Vue3）
+边缘采集（C++）→ 边缘诊断（Python）→ 中心汇聚（DI 库）→ 只读看板（Vue3）
 的一整套在线监测系统，外加课题2任务2.2 的中心侧融合模型骨架。
 
 > **本文档后半部分**（「任务2.2 多源信息融合诊断模型」那个大标题以下）
@@ -17,7 +17,7 @@
 
 ```bash
 cd <仓库根>                                      # 本机是 /projects/91/transformer/algorithm
-export CLICKHOUSE_PASSWORD=… IC_CH_PASSWORD=…   # ★口令不在仓库里，见「凭据」一节★
+export DI_PASSWORD=… IC_DI_PASSWORD=…   # ★口令不在仓库里，见「凭据」一节★
 
 ./scripts/stack.sh              # ＝ status（默认）
 ./scripts/stack.sh start        # 按依赖顺序拉起（幂等，已在跑的跳过）
@@ -41,7 +41,7 @@ export CLICKHOUSE_PASSWORD=… IC_CH_PASSWORD=…   # ★口令不在仓库里�
 | ②″ | `adv-edge-web` | 边缘高级版 :15681（只读 `stack.db`） |
 | ③ | `edge-diagnose-runner` | 诊断闸门 readings → diagnosis |
 | | `edge-result-uploader` | 边缘结论上送 |
-| ⑤ | `center-sink-consumer` | 中心消费入库 → ClickHouse |
+| ⑤ | `center-sink-consumer` | 中心消费入库 → DI 库 |
 | ⑥ | `center-web` | 中心看板 :15690 |
 
 ### 顺序为什么不能乱
@@ -65,7 +65,7 @@ sudo systemctl stop dga-rate-baseline.timer dga-db-maintenance.timer   # ★还�
 1. **两个定时器不在 `stop` 的清单里**，`stop` 完照样按时触发。实测 `stop` 之后
    `dga-rate-baseline.timer` 仍在 `active`，1 小时后照常跑基线保留。
    要真的「全停」，得按上面那条把 timer 也停掉。
-2. **`stop` 不动 ClickHouse**，那是本机公共服务，别人也在用 —— 这是**有意的**，不是漏了。
+2. **`stop` 不动 DI 库**，那是本机公共服务，别人也在用 —— 这是**有意的**，不是漏了。
 
 ### `status` 看的是什么
 
@@ -83,6 +83,62 @@ sudo systemctl stop dga-rate-baseline.timer dga-db-maintenance.timer   # ★还�
 第一段还会把解析后的 `IC_SRC / IC_OUT / IC_RUN / IC_DB` 打出来 ——
 ★路径覆盖写错了必须当场看见★，否则它会去查一个不存在的库，而
 「行数没在涨」和「数据真的停了」在屏幕上长得一模一样。
+
+## 一键搭演示环境
+
+换一台机器搭演示，整套是**三条命令**：
+
+```bash
+export DI_ADMIN_PASSWORD=…              # DI 库管理员；不给会交互问
+bash scripts/install.sh all_demo        # 自检 → 编译 → 建表 → 建账号 → 起服务
+bash scripts/install.sh demo_stop       # 一键全停（含★两个定时器★）
+bash scripts/install.sh demo_purge      # 清理：整库 DROP + 删边缘库 + 删容器 + 卸单元
+```
+
+`all_demo` 的顺序是：`preflight → deps → 编译 → setup_run → db_schema → db_users
+→ broker_image → install_units → migrate_credentials → enable_units → status`。
+每一步也都能单独跑，`bash scripts/install.sh list` 列全部。
+
+**★它不装两样东西★**：**DI 库本身**和 **docker 本身**。这两样请提前准备好 ——
+装库涉及磁盘规划和版本选择，不该由一个部署脚本替你决定。
+
+### preflight 会先把能挡路的查一遍
+
+放在那 20~25 分钟的编译**之前**，一次性打出清单：`gcc-9`（`bootstrap.sh` 里是
+**硬指定**不是建议）、`cmake`、`docker`、前端 `dist` 在不在、依赖源码哨兵、
+以及 **DI 库能不能真的登录**。
+
+★最后一条是真发一条 `SELECT 1`，不是只看 `/ping`★ —— `/ping` 是不带凭据的健康检查，
+口令错、账号没了它照样回 `Ok`。本机 2026-12-09 就是这个样子：ping 正常，而
+`default` 和 `center_sink` 都认证失败。只验 ping 就放行，等于把"口令不对"推到
+编译完成之后才爆。
+
+### 建表不依赖任何客户端二进制
+
+`db_schema` 全程走 HTTP，**逐条**把四个 `.sql` 发过去。两个原因：
+
+- fork 版的客户端二进制叫什么，脚本不该假设；
+- HTTP 接口**一个请求只收一条语句**，整文件 POST 过去只执行到第一个分号。
+
+★整个建表过程共用一个 `session_id`★ —— `schema.sql` 第一条是
+`SET allow_experimental_window_functions = 1`，而 HTTP 每个请求就是一个独立会话。
+不带 session 的话这条 SET 只对它自己生效，后面两条 `CREATE VIEW` 照样被顶回来。
+（走客户端二进制时是一个连接一路到底，所以老文档那条命令没踩到这个。）
+
+`db_users` 建 `center_sink`（读写）和 `center_web`（只读），口令**随机生成、
+只写进 600 的 env 文件、不打印**；账号已存在就**不动它的口令** —— 一改，正在跑的
+服务立刻认证失败，而日志只会说 `Authentication failed`，不会说"刚被人改了口令"。
+
+### demo_stop 停的比 stack.sh stop 多
+
+多停**两个定时器**（`dga-rate-baseline` / `dga-db-maintenance`）和 docker 容器，
+停完还会把 5 个端口扫一遍、说清楚**占用者是不是我们自己的**。
+
+### demo_purge 删什么、不删什么
+
+删：目标库整库 `DROP`、边缘 SQLite 及 WAL、容器与镜像、systemd 单元。
+**不删**：源码、编译产物、`/etc/dga` 里的凭据、DI 库本身。
+要把库名**打出来**确认，或显式 `DI_YES=1`。
 
 ## 从零开始：编译 + 安装
 
@@ -121,7 +177,7 @@ bash scripts/install.sh enable_units       # enable --now
 ## 凭据
 
 **仓库里一个口令都没有**，13 个 systemd 单元模板里连占位符都没有。中心侧
-ClickHouse 凭据放在 `/etc/dga/center-{sink,web}.env`，各自 `chmod 600`：
+DI 库凭据放在 `/etc/dga/center-{sink,web}.env`，各自 `chmod 600`：
 
 ```bash
 bash scripts/install.sh install_credentials
@@ -133,12 +189,13 @@ bash scripts/install.sh install_credentials
 手工跑脚本或测试时，口令从环境变量来：
 
 ```bash
-export CLICKHOUSE_PASSWORD=…   # center_web / 测试用
-export IC_CH_PASSWORD=…        # stack.sh 查中心库用
+export DI_PASSWORD=…        # center_web / 测试用（只读账号）
+export IC_DI_PASSWORD=…     # stack.sh 查中心库用
+export DI_ADMIN_PASSWORD=…  # 建表建账号用（管理员，只有装机时要）
 ```
 
 ★**没配的时候是明说「未配置」，不是静默返回空**★：`stack.sh status` 会把中心库那几行
-打成黄字「未配置 IC_CH_PASSWORD」，`soe_debounce_check` 会 `exit 2` 并写明
+打成黄字「未配置 IC_DI_PASSWORD」，`soe_debounce_check` 会 `exit 2` 并写明
 「这是没跑，不是通过」。理由是「行数确实没涨」和「根本没查成」在屏幕上长得一模一样，
 而那正是这个项目最怕的一类漏报。
 
@@ -156,7 +213,7 @@ export IC_CH_PASSWORD=…        # stack.sh 查中心库用
 | **[ALGORITHM.md](ALGORITHM.md)** | **诊断怎么判**：召回优先闸门 / 趋势判别 / 三比值 / D-S，含★哪些已验证哪些是占位★ | 要改诊断逻辑或标定参数 |
 | **[ALERT_CODES.md](ALERT_CODES.md)** | 装置级**报警**双掩码位定义（边↔中心契约）、SOE 事件解码 | 做中心消费端、查报警含义 |
 | **[edge_web/README.md](edge_web/README.md)** | 边缘 Web **独立进程**：为什么拆、快照/套接字两条通道、依赖方向、排障 | 改界面、查"采集器未运行"、改进程拓扑 |
-| **[center_sink/README.md](center_sink/README.md)** | 中心侧消费入库（MQTT → ClickHouse）联调与生产化 | 搭中心侧 |
+| **[center_sink/README.md](center_sink/README.md)** | 中心侧消费入库（MQTT → DI 库）联调与生产化 | 搭中心侧 |
 | **[center_web/README.md](center_web/README.md)** | 中心侧看板（Vue3+Element Plus）：一页一后端的结构、三条硬约束、OpenBridge 四主题、前端选型论证 | 改中心页面、加中心查询 |
 | **[adv_edge_web/README.md](adv_edge_web/README.md)** | 边缘"高级版"（Vue3+Flask，:15681）：与基础版的分工、数据源选型、与 center_web 的三处差异 | 改边缘高级版 |
 | **[adv_edge_web/UI_REFERENCE.md](adv_edge_web/UI_REFERENCE.md)** | 高级版参照的现场界面：页面清单、**数据缺口表**、竖屏约束、局放/振动存储设计、加标量点的 8 步清单 | 做边缘高级版页面、加新测点 |

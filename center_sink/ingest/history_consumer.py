@@ -1,5 +1,5 @@
 """
-history 消费端 —— 订阅边缘北向 history 流，落 ClickHouse `center.readings` 归档。
+history 消费端 —— 订阅边缘北向 history 流，落 DI 库 `center.readings` 归档。
 
 边缘可靠通道（QoS1、按块等 PUBACK、连续前缀，见 mqtt_publisher::doReplay）把每行
 cache_ring 经 `{prefix}/history` 上送，报文形如：
@@ -11,7 +11,7 @@ cache_ring 经 `{prefix}/history` 上送，报文形如：
 
 本模块职责（有意做薄）：
   device → (公司/站/变压器)（复用 bridge_map.json）→ 抽数值列（★GOOD 才有值，缺失/坏质量
-  为 NULL，绝不补 0★）+ 报警双掩码 + 全量点原样 `points_raw` → 批量 JSONEachRow 灌 ClickHouse。
+  为 NULL，绝不补 0★）+ 报警双掩码 + 全量点原样 `points_raw` → 批量 JSONEachRow 灌 DI 库。
 
   · ★归档语义，非诊断输入★：保留所有上送样本（不套 collector_bridge 的"五气缺一即丢"——
     那是喂诊断的规则；档案要全，质量按点标，闸门交给中心诊断/视图）。
@@ -25,8 +25,8 @@ cache_ring 经 `{prefix}/history` 上送，报文形如：
   python3 center_sink/ingest/history_consumer.py --config center_sink/ingest/bridge_map.json
     连接参数走环境变量（不入库配置、便于本地/现场切换）：
       MQTT_BROKER MQTT_PORT                （覆盖 config.mqtt.broker/port）
-      CLICKHOUSE_URL(默认 http://localhost:8123) CLICKHOUSE_USER(default)
-      CLICKHOUSE_PASSWORD  CLICKHOUSE_DB(center)
+      DI_URL(默认 http://localhost:8123) DI_USER(default)
+      DI_PASSWORD  DI_DB(center)
 """
 
 import json
@@ -38,7 +38,7 @@ import urllib.request
 import urllib.parse
 from typing import Dict, Optional, Tuple, List
 
-# 数值列：与 ClickHouse center.readings 及 cache 列规范名一致。回读报文的点名就是这些。
+# 数值列：与 DI 库 center.readings 及 cache 列规范名一致。回读报文的点名就是这些。
 #
 # ★这个元组漏一个点名 = 边缘采到了、中心静默丢弃★
 # 点名不在这里时，值只会留在 points_raw 里，独立列恒为 NULL——查询看不见，
@@ -73,7 +73,7 @@ def strip_prefix(device: str, topic_prefix: str) -> str:
 
 
 def ch_ts(iso: str) -> str:
-    """边缘 ISO8601 UTC '2026-07-26T09:40:21.789Z' -> ClickHouse DateTime64 '2026-07-26 09:40:21.789'。
+    """边缘 ISO8601 UTC '2026-07-26T09:40:21.789Z' -> DI 库 DateTime64 '2026-07-26 09:40:21.789'。
     列已声明 DateTime64(3,'UTC')，去掉 T/Z 后按 UTC 解析，无时区偏移。"""
     return (iso or "").replace("T", " ").replace("Z", "").strip()
 
@@ -189,7 +189,7 @@ def result_msg_to_row(payload: str, stats: Optional[Stats] = None):
     if table == "diagnosis":
         for c in DIAG_COLS:
             out[c] = row.get(c)
-        # reading_ts 是 C++ 写的 UTC ISO（...Z）→ 转 ClickHouse 形式；缺失保持 None(NULL)
+        # reading_ts 是 C++ 写的 UTC ISO（...Z）→ 转 DI 库 形式；缺失保持 None(NULL)
         out["reading_ts"] = ch_ts(row["reading_ts"]) if row.get("reading_ts") else None
         # run_ts 是 Python 本地时间，★按原样字符串存★（见 schema.sql 的时区说明）
         out["run_ts"] = row.get("run_ts") or ""
@@ -208,14 +208,14 @@ def result_msg_to_row(payload: str, stats: Optional[Stats] = None):
 
 
 # ---------------------------------------------------------------------------
-# ClickHouse HTTP 灌库（纯标准库，无第三方 CH 客户端）
+# DI 库 HTTP 灌库（纯标准库，无第三方 CH 客户端）
 # ---------------------------------------------------------------------------
 def ch_conf() -> Dict[str, str]:
     return {
-        "url": os.environ.get("CLICKHOUSE_URL", "http://localhost:8123").rstrip("/"),
-        "user": os.environ.get("CLICKHOUSE_USER", "default"),
-        "password": os.environ.get("CLICKHOUSE_PASSWORD", ""),
-        "db": os.environ.get("CLICKHOUSE_DB", "center"),
+        "url": os.environ.get("DI_URL", "http://localhost:8123").rstrip("/"),
+        "user": os.environ.get("DI_USER", "default"),
+        "password": os.environ.get("DI_PASSWORD", ""),
+        "db": os.environ.get("DI_DB", "center"),
     }
 
 
@@ -237,13 +237,13 @@ def ch_insert(rows: List[Dict], ch: Dict[str, str], table: str = "readings") -> 
 # MQTT 订阅 + 批量灌库（★persist-then-ack：落库确认后才 PUBACK★）
 # ---------------------------------------------------------------------------
 # 零漏报的可靠性核心：
-#   · **手动 ack**（manual_ack）：收到消息**不**立刻 PUBACK；行落进 ClickHouse 确认后才
+#   · **手动 ack**（manual_ack）：收到消息**不**立刻 PUBACK；行落进 DI 库 确认后才
 #     `client.ack(mid)`。消费端崩溃时，未落库的在飞消息因未 PUBACK，会被 broker 在重连后
 #     **重投**（幂等由 ReplacingMergeTree 兜底）→ 不丢。★这是 auto-ack 堵不住的窗口★。
 #   · **持久会话**（clean_session=False + 固定 client_id）：broker 跨消费端断连保留订阅与
 #     未确认的 QoS1 消息，重连即重投。（broker 侧还需 persistence=true 才扛 broker 重启。）
 #   · **背压**（max_inflight）：broker 对未 ack 的 QoS1 最多在途 max_inflight 条，消费端不 ack
-#     它就停发 → 内存 buf 天然有界（≤max_inflight）；ClickHouse 持续宕时不会涨爆，也顺带
+#     它就停发 → 内存 buf 天然有界（≤max_inflight）；DI 库 持续宕时不会涨爆，也顺带
 #     消除了突发把 broker 队列打满而丢消息的老毛病。
 # ── 写库节奏（可用环境变量覆盖，无需改代码）──────────────────────────────────
 #
@@ -384,7 +384,7 @@ def run_consumer(broker: str, port: int, topic_prefix: str,
 
 
 # ---------------------------------------------------------------------------
-# 离线自测：纯函数（无需 broker / ClickHouse）
+# 离线自测：纯函数（无需 broker / DI 库）
 # ---------------------------------------------------------------------------
 def _selftest() -> bool:
     devmap = {"dga_tx1": ("DEMO-A", "ST-01", "T1"),
@@ -478,7 +478,7 @@ def _selftest() -> bool:
     cases.append(("⑩ 非法 table 被拒", t is None and r is None))
 
     print("=" * 72)
-    print("history 消费端 离线自测（纯函数，无需 broker / ClickHouse）")
+    print("history 消费端 离线自测（纯函数，无需 broker / DI 库）")
     print("=" * 72)
     passed = 0
     for name, good in cases:

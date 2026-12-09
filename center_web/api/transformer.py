@@ -9,7 +9,7 @@ from typing import Any, Dict, List
 
 from flask import request
 
-from ..common.db import CH_DB, clamp, run, where_company
+from ..common.db import DI_DB, clamp, run, where_company
 from ..common.route import api, page_blueprint
 
 bp = page_blueprint("transformer")
@@ -34,14 +34,14 @@ def transformer_detail(company, station, transformer):
            "AND transformer_id = {t:String}")
 
     cur = run(f"""
-        SELECT * FROM {CH_DB}.current_state FINAL WHERE {key}
+        SELECT * FROM {DI_DB}.current_state FINAL WHERE {key}
     """, p)
     diag = run(f"""
-        SELECT * FROM {CH_DB}.current_diagnosis FINAL WHERE {key}
+        SELECT * FROM {DI_DB}.current_diagnosis FINAL WHERE {key}
     """, p)
     # 该台未关闭的复检单（argMax by edge_id —— ★不按 event_ts 排，它是本地时间字符串★）
     reviews = run(f"""
-        SELECT * FROM {CH_DB}.open_reviews WHERE {key}
+        SELECT * FROM {DI_DB}.open_reviews WHERE {key}
         ORDER BY last_edge_id DESC LIMIT 10
     """, p)
 
@@ -85,7 +85,7 @@ def history(company, station, transformer):
                load_current_a, load_current_b, load_current_c,
                load_active_power, load_rate,
                event_warn, event_alarm
-        FROM {CH_DB}.readings FINAL
+        FROM {DI_DB}.readings FINAL
         WHERE company_id = {{c:String}} AND station_id = {{s:String}}
           AND transformer_id = {{t:String}}
           AND ts > now() - INTERVAL {hours} HOUR
