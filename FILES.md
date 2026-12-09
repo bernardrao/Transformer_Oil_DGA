@@ -182,7 +182,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `di/schema.sql` | `center.readings`/`diagnosis`/`review_event`(均 ReplacingMergeTree，★按业务键去重★、TTL 3 年) + 两个视图：`alert_events`(报警 SOE) `open_reviews`(未关闭工单) |
+| `di/schema.sql` | `center.readings`/`diagnosis`/`review_event`(均 DedupSkStore，★按业务键去重★、TTL 3 年) + 两个视图：`alert_events`(报警 SOE) `open_reviews`(未关闭工单) |
 | `di/schema_current.sql` | 「当前状态」表 `current_state`/`current_diagnosis`（每台一行）+ 物化视图 + 回填。★加列必须 DROP 再 CREATE 视图★ |
 | `di/schema_waveform.sql` | 局放(含噪声)`pd_features` 与振动 `vib_features` **特征值**长表（`subsystem`+`channel_no`）。★中心只收计算值，原始波形留边缘★ |
 | `di/migrate_v4_reserved.sql` | 给**已部署**的库补 v4 预留列 + 重建物化视图 + 回填。建表语句是 `IF NOT EXISTS`，光跑 schema.sql 线上一列都不会多 |

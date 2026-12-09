@@ -10,61 +10,68 @@
 --   · 这是**归档**表，不是诊断输入：保留所有上送样本、按点标质量，闸门交给中心诊断。
 --     （不照搬 collector_bridge 的"五气缺一即丢"——那是喂诊断的规则，不该丢档案。）
 --   · ★去重按业务键 (company,station,transformer,ts)★：MQTT QoS1 是至少一次，重投会
---     产生重复行；cursor 是**传输序**（环重建会归零），不是身份。ReplacingMergeTree(ingest_ts)
+--     产生重复行；cursor 是**传输序**（环重建会归零），不是身份。DedupSkStore(ingest_ts)
 --     在后台合并期按 ORDER BY 键折叠重复，保留 ingest_ts 最大的一版。
 --   · ★缺失/坏质量的数值列 = NULL，绝不补 0★（低值看起来"正常"=漏报）。细粒度 per-point
 --     质量与未知点，原样存 points_raw。
 
--- ★DI 库 21.8：窗口函数仍是实验特性★ alert_events 视图用了 lagInFrame，
---   建视图与**查询视图**都需开启此设置。查询方（curl / 任何客户端 / center_web）
---   须带 allow_experimental_window_functions=1，或在 default 用户 profile 里全局开。
+-- ★方言：本文件是 Skd 4.x 写法★（依据 SKD_USAGE_GUIDE，2026-12-09 在 4.20.03 上逐条验过）
+--   · 建表排序键写 `SORT BY (…)`，★写 ORDER BY 是语法错误★（SELECT 里的 ORDER BY 照常）
+--   · 去重引擎 DedupSkStore(ver)，等价于上游的"按键留版本最大"
+--   · 字符串 VARCHAR、可空 Null(T)、亚秒时间 datetimep(p,'UTC')
+--   · 系统库叫 sk_info，没有 system
+--   旧版（21.8 那代）要用老写法，本文件在那上面会语法错误。
+--
+-- ★窗口函数：alert_events 视图用了 lagInFrame / groupBitOr，建视图与查询视图都要它。★
+--   21.8 上它是实验特性，必须带 allow_experimental_window_functions=1；
+--   4.20 上已不需要，该设置名仍被接受（当空操作），所以这一行留着：新旧版都不报错。
 SET allow_experimental_window_functions = 1;
 
 CREATE DATABASE IF NOT EXISTS center;
 
 CREATE TABLE IF NOT EXISTS center.readings
 (
-    company_id      LowCardinality(String),
-    station_id      LowCardinality(String),
-    transformer_id  LowCardinality(String),
-    ts              DateTime64(3, 'UTC'),            -- 边缘上送 UTC（...Z），显式声明避免时区偏移
-    device_id       LowCardinality(String),          -- 采集器 device_id（含 prefix），排查用
+    company_id      LowCardinality(VARCHAR),
+    station_id      LowCardinality(VARCHAR),
+    transformer_id  LowCardinality(VARCHAR),
+    ts              datetimep(3, 'UTC'),            -- 边缘上送 UTC（...Z），显式声明避免时区偏移
+    device_id       LowCardinality(VARCHAR),          -- 采集器 device_id（含 prefix），排查用
     cursor          Int64,                            -- 传输序（仅排序/排查，★非身份★）
     -- 特征气体 + 常用电气量：仅 quality=GOOD 才有值，缺失/坏质量为 NULL
-    h2            Nullable(Float64),
-    ch4           Nullable(Float64),
-    c2h6          Nullable(Float64),
-    c2h4          Nullable(Float64),
-    c2h2          Nullable(Float64),
-    oil_temp      Nullable(Float64),
-    oil_level     Nullable(Float64),
-    micro_water   Nullable(Float64),
-    gas_content   Nullable(Float64),
-    core_current  Nullable(Float64),
-    clamp_current Nullable(Float64),
+    h2            Null(Float64),
+    ch4           Null(Float64),
+    c2h6          Null(Float64),
+    c2h4          Null(Float64),
+    c2h2          Null(Float64),
+    oil_temp      Null(Float64),
+    oil_level     Null(Float64),
+    micro_water   Null(Float64),
+    gas_content   Null(Float64),
+    core_current  Null(Float64),
+    clamp_current Null(Float64),
     -- ── 预留位（cache_schema.h v4）★现场没接传感器时恒为 NULL，这是刻意的★ ──
     -- 参考界面（南网在线监测屏，见 adv_edge_web/UI_REFERENCE.md）首页底栏与
     -- 「油温油位」「负荷」两页需要这些量。先把位置留出来，采到即可入库，
     -- 不必再动 schema —— ★改 schema 要停采集、要重建物化视图，代价远大于留几个空列★
-    oil_temp_top      Nullable(Float64),   -- 顶层油温 ℃
-    oil_temp_bottom   Nullable(Float64),   -- 底层油温 ℃
-    winding_temp      Nullable(Float64),   -- 绕组温度 ℃
-    ambient_temp      Nullable(Float64),   -- 环境温度 ℃
-    ambient_humidity  Nullable(Float64),   -- 环境湿度 %RH
-    load_current_a    Nullable(Float64),   -- 负荷电流 A（★下面五个是推定量★，见 cache_schema.h）
-    load_current_b    Nullable(Float64),
-    load_current_c    Nullable(Float64),
-    load_active_power Nullable(Float64),   -- 有功功率 kW
-    load_rate         Nullable(Float64),   -- 负载率 %
+    oil_temp_top      Null(Float64),   -- 顶层油温 ℃
+    oil_temp_bottom   Null(Float64),   -- 底层油温 ℃
+    winding_temp      Null(Float64),   -- 绕组温度 ℃
+    ambient_temp      Null(Float64),   -- 环境温度 ℃
+    ambient_humidity  Null(Float64),   -- 环境湿度 %RH
+    load_current_a    Null(Float64),   -- 负荷电流 A（★下面五个是推定量★，见 cache_schema.h）
+    load_current_b    Null(Float64),
+    load_current_c    Null(Float64),
+    load_active_power Null(Float64),   -- 有功功率 kW
+    load_rate         Null(Float64),   -- 负载率 %
     -- 装置级报警双掩码（Phase 2，位定义见 alert_codes.h / ALERT_CODES.md）
     event_warn    UInt32,
     event_alarm   UInt32,
     -- 全量点原样存档（含每点 value+quality、未知点），保真不丢
-    points_raw    String,
-    ingest_ts     DateTime64(3, 'UTC') DEFAULT now64(3)  -- ReplacingMergeTree 版本列
+    points_raw    VARCHAR,
+    ingest_ts     datetimep(3, 'UTC') DEFAULT now64(3)  -- DedupSkStore 版本列
 )
-ENGINE = ReplacingMergeTree(ingest_ts)
-ORDER BY (company_id, station_id, transformer_id, ts)
+ENGINE = DedupSkStore(ingest_ts)
+SORT BY (company_id, station_id, transformer_id, ts)
 -- ★保留期 3 年★ 依据不是省磁盘（实测 17.2 B/行，3 台 3 年≈1 GB、100 台≈33 GB），
 -- 而是**算法需求**：history_discriminator 是按"每 15 分钟 × 多年 气+温历史"设计的，
 -- 中心归档就是那条趋势兜底路径的原料；删太早等于砍掉一层漏报防线。
@@ -78,25 +85,25 @@ TTL toDateTime(ts) + INTERVAL 3 YEAR;
 -- 中心是结论的**长期归档**，TTL 与 readings 对齐 3 年。
 CREATE TABLE IF NOT EXISTS center.diagnosis
 (
-    company_id      LowCardinality(String),
-    station_id      LowCardinality(String),
-    transformer_id  LowCardinality(String),
+    company_id      LowCardinality(VARCHAR),
+    station_id      LowCardinality(VARCHAR),
+    transformer_id  LowCardinality(VARCHAR),
     edge_id         Int64,                            -- 边缘 diagnosis.id（断点游标/去重键）
-    run_ts          String,                           -- ★本地时间字符串，非 UTC★（见下）
-    reading_ts      Nullable(DateTime64(3, 'UTC')),   -- 依据的采样时刻（C++ 写的 UTC）
-    job_type        LowCardinality(String),           -- snapshot | daily
-    decision        LowCardinality(String),           -- NORMAL | REVIEW
-    route           LowCardinality(String),
-    gate_stage      LowCardinality(String),
-    suspected_type  String,
-    reason          String,
-    h2_rate         Nullable(Float64),
-    h2_dev_sigma    Nullable(Float64),
-    temp_rate       Nullable(Float64),
-    ingest_ts       DateTime64(3, 'UTC') DEFAULT now64(3)
+    run_ts          VARCHAR,                           -- ★本地时间字符串，非 UTC★（见下）
+    reading_ts      Null(datetimep(3, 'UTC')),   -- 依据的采样时刻（C++ 写的 UTC）
+    job_type        LowCardinality(VARCHAR),           -- snapshot | daily
+    decision        LowCardinality(VARCHAR),           -- NORMAL | REVIEW
+    route           LowCardinality(VARCHAR),
+    gate_stage      LowCardinality(VARCHAR),
+    suspected_type  VARCHAR,
+    reason          VARCHAR,
+    h2_rate         Null(Float64),
+    h2_dev_sigma    Null(Float64),
+    temp_rate       Null(Float64),
+    ingest_ts       datetimep(3, 'UTC') DEFAULT now64(3)
 )
-ENGINE = ReplacingMergeTree(ingest_ts)
-ORDER BY (company_id, station_id, transformer_id, edge_id)
+ENGINE = DedupSkStore(ingest_ts)
+SORT BY (company_id, station_id, transformer_id, edge_id)
 TTL toDateTime(ingest_ts) + INTERVAL 3 YEAR;
 -- ★时区坑（storage.py::purge 注释里点过名）★：reading_ts 是 C++ 写的 UTC 带 Z，
 -- 而 run_ts / event_ts 是 Python 写的**本地时间**，两者差一个时区偏移。故 run_ts 按
@@ -105,20 +112,20 @@ TTL toDateTime(ingest_ts) + INTERVAL 3 YEAR;
 -- ── 复检单事件流（追加式审计：OPEN / ACK 各一行）──────────────────────────────
 CREATE TABLE IF NOT EXISTS center.review_event
 (
-    company_id      LowCardinality(String),
-    station_id      LowCardinality(String),
-    transformer_id  LowCardinality(String),
+    company_id      LowCardinality(VARCHAR),
+    station_id      LowCardinality(VARCHAR),
+    transformer_id  LowCardinality(VARCHAR),
     edge_id         Int64,                    -- 边缘 review_event.id（去重键）
-    item_id         String,                   -- 复检项生命周期标识（一项多行事件）
-    event_ts        String,                   -- ★本地时间字符串，同上★
-    status          LowCardinality(String),   -- OPEN | ACK
-    diagnosis_id    Nullable(Int64),          -- 关联的边缘 diagnosis.id
-    operator        String,
-    note            String,
-    ingest_ts       DateTime64(3, 'UTC') DEFAULT now64(3)
+    item_id         VARCHAR,                   -- 复检项生命周期标识（一项多行事件）
+    event_ts        VARCHAR,                   -- ★本地时间字符串，同上★
+    status          LowCardinality(VARCHAR),   -- OPEN | ACK
+    diagnosis_id    Null(Int64),          -- 关联的边缘 diagnosis.id
+    operator        VARCHAR,
+    note            VARCHAR,
+    ingest_ts       datetimep(3, 'UTC') DEFAULT now64(3)
 )
-ENGINE = ReplacingMergeTree(ingest_ts)
-ORDER BY (company_id, station_id, transformer_id, edge_id)
+ENGINE = DedupSkStore(ingest_ts)
+SORT BY (company_id, station_id, transformer_id, edge_id)
 TTL toDateTime(ingest_ts) + INTERVAL 3 YEAR;
 
 -- 未关闭的复检单：每个 item_id 取最新一条事件，保留仍是 OPEN 的

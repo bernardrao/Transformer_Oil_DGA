@@ -49,7 +49,7 @@ frontend/               Vue 3 + Element Plus + TypeScript（构建产物 dist/ 5
 
 ### 1. ★总览一律走"当前状态表"，绝不扫历史表★
 
-`center.current_state` / `center.current_diagnosis` 是 `ReplacingMergeTree`，
+`center.current_state` / `center.current_diagnosis` 是 `DedupSkStore`，
 `ORDER BY (company_id, station_id, transformer_id)` —— **主键里没有 ts**，
 所以每台变压器最终只塌缩成一行。总览读取的行数 = **台数**，与历史长度无关。
 

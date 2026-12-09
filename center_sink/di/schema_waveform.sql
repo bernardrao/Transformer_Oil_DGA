@@ -40,58 +40,58 @@ CREATE DATABASE IF NOT EXISTS center;
 -- 运维口头说"通道十三报警了"，查询就得能直接对上。
 CREATE TABLE IF NOT EXISTS center.pd_features
 (
-    company_id      LowCardinality(String),
-    station_id      LowCardinality(String),
-    transformer_id  LowCardinality(String),
-    ts              DateTime64(3, 'UTC'),
-    subsystem       LowCardinality(String),
+    company_id      LowCardinality(VARCHAR),
+    station_id      LowCardinality(VARCHAR),
+    transformer_id  LowCardinality(VARCHAR),
+    ts              datetimep(3, 'UTC'),
+    subsystem       LowCardinality(VARCHAR),
     channel_no      UInt8,
     -- 参考界面「局放 → 特征值」面板的五个量
-    peak_mv         Nullable(Float64),   -- 峰值 mV
-    mean_mv         Nullable(Float64),   -- 均值 mV
-    pulse_rate      Nullable(Float64),   -- 频次 次/s
-    ratio_50hz      Nullable(Float64),   -- 50Hz 相关度 %
-    ratio_100hz     Nullable(Float64),   -- 100Hz 相关度 %
-    noise_db        Nullable(Float64),   -- 噪声 dB（subsystem='noise' 时用）
+    peak_mv         Null(Float64),   -- 峰值 mV
+    mean_mv         Null(Float64),   -- 均值 mV
+    pulse_rate      Null(Float64),   -- 频次 次/s
+    ratio_50hz      Null(Float64),   -- 50Hz 相关度 %
+    ratio_100hz     Null(Float64),   -- 100Hz 相关度 %
+    noise_db        Null(Float64),   -- 噪声 dB（subsystem='noise' 时用）
     -- 采集侧状态：参考界面把"通信正常/告警：干扰"直接标在通道上
     comm_ok         UInt8,               -- 1=通信正常
     disturbed       UInt8,               -- 1=判为干扰（★干扰不等于无故障，别拿它当"正常"★）
     -- 通道配置快照，特征值离开现场后仍能解释（滤波/增益/工频）
-    filter_db       Nullable(Float64),
-    gain_db         Nullable(Float64),
-    power_freq_hz   Nullable(Float64),
+    filter_db       Null(Float64),
+    gain_db         Null(Float64),
+    power_freq_hz   Null(Float64),
     -- ★原始图谱文件在边缘的相对路径，可能已被清理★
     -- 只是线索，不是保证。取不到文件要显示"原始图谱已过保留期"，
     -- 绝不能因为文件没了就把这条特征记录当作不存在。
-    waveform_ref    String,
-    ingest_ts       DateTime64(3, 'UTC') DEFAULT now64(3)
+    waveform_ref    VARCHAR,
+    ingest_ts       datetimep(3, 'UTC') DEFAULT now64(3)
 )
-ENGINE = ReplacingMergeTree(ingest_ts)
-ORDER BY (company_id, station_id, transformer_id, subsystem, channel_no, ts)
+ENGINE = DedupSkStore(ingest_ts)
+SORT BY (company_id, station_id, transformer_id, subsystem, channel_no, ts)
 TTL toDateTime(ts) + INTERVAL 3 YEAR;
 
 -- ── ② 振动特征值 ─────────────────────────────────────────────────────────────
 -- 参考界面「振动」页：6 通道加速度，首页显示标量 g 值，内页显示波形与图谱。
 CREATE TABLE IF NOT EXISTS center.vib_features
 (
-    company_id      LowCardinality(String),
-    station_id      LowCardinality(String),
-    transformer_id  LowCardinality(String),
-    ts              DateTime64(3, 'UTC'),
+    company_id      LowCardinality(VARCHAR),
+    station_id      LowCardinality(VARCHAR),
+    transformer_id  LowCardinality(VARCHAR),
+    ts              datetimep(3, 'UTC'),
     channel_no      UInt8,               -- 1..6
-    accel_g         Nullable(Float64),   -- 加速度 g（首页那个数）
-    accel_rms       Nullable(Float64),   -- 有效值 mm/s²
-    accel_peak      Nullable(Float64),   -- 峰值 mm/s²
-    dominant_hz     Nullable(Float64),   -- 主频 Hz
+    accel_g         Null(Float64),   -- 加速度 g（首页那个数）
+    accel_rms       Null(Float64),   -- 有效值 mm/s²
+    accel_peak      Null(Float64),   -- 峰值 mm/s²
+    dominant_hz     Null(Float64),   -- 主频 Hz
     -- 绕组/铁芯松动的常规判据是 100Hz 及其谐波占比，先留位置
-    ratio_100hz     Nullable(Float64),
-    ratio_harmonic  Nullable(Float64),
+    ratio_100hz     Null(Float64),
+    ratio_harmonic  Null(Float64),
     comm_ok         UInt8,
-    waveform_ref    String,              -- 同上：线索而非保证
-    ingest_ts       DateTime64(3, 'UTC') DEFAULT now64(3)
+    waveform_ref    VARCHAR,              -- 同上：线索而非保证
+    ingest_ts       datetimep(3, 'UTC') DEFAULT now64(3)
 )
-ENGINE = ReplacingMergeTree(ingest_ts)
-ORDER BY (company_id, station_id, transformer_id, channel_no, ts)
+ENGINE = DedupSkStore(ingest_ts)
+SORT BY (company_id, station_id, transformer_id, channel_no, ts)
 TTL toDateTime(ts) + INTERVAL 3 YEAR;
 
 -- ═══════════════════════════════════════════════════════════════════════════

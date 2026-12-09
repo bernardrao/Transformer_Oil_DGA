@@ -78,7 +78,7 @@ def alert_events():
     #      （整整一小时无数据的台仍会有这个假事件：属误报方向，本项目可接受。）
     #   2) ROWS BETWEEN 1 PRECEDING：lag(1) 只需要前一行，UNBOUNDED 会把整个分区
     #      物化进窗口帧。
-    #   3) ★不加 FINAL★：ReplacingMergeTree 的重复行是同 (c,s,t,ts) 的，掩码相同 →
+    #   3) ★不加 FINAL★：DedupSkStore 的重复行是同 (c,s,t,ts) 的，掩码相同 →
     #      prev == cur 被下面的 WHERE 滤掉；真实跳变的两行仍然相邻。所以去掉 FINAL
     #      只可能多出事件、不可能漏掉事件 —— 漏报方向是安全的。
     #      实测（表内确有 1,395 行重复键）：FINAL 与非 FINAL 同窗口均为 8,640 条，

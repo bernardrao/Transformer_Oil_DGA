@@ -85,7 +85,7 @@ cache_ring 本就每台每轮写一行，两种方案写的行数**完全一样*
 
 已落地：
 - **DI 库 schema** `center_sink/di/schema.sql`：`center.readings`
-  (ReplacingMergeTree，★去重按业务键 company/station/transformer/ts★——QoS1 至少一次会
+  (DedupSkStore，★去重按业务键 company/station/transformer/ts★——QoS1 至少一次会
   重投、cursor 环重建会归零，都不能当身份) + `center.alert_events` **视图**(窗口函数
   `lagInFrame` 按变压器相邻行 diff 出 SOE，★幂等可重算,不做有状态消费循环★)。
   ts 声明 `DateTime64(3,'UTC')` 对齐边缘 UTC。★21.8 窗口函数是实验特性,建/查视图都需
@@ -93,7 +93,7 @@ cache_ring 本就每台每轮写一行，两种方案写的行数**完全一样*
 - **消费端** `center_sink/ingest/history_consumer.py`：订阅 `{prefix}/history`(QoS1) →
   解 device→业务键(复用 bridge_map.json,已修正 stale 的 dga_tx3_modbus→dga_tx3) →
   抽数值列(★GOOD 才有值,缺失/坏质量 NULL,绝不补 0★) + 双掩码 + 全量 points_raw → 批量
-  JSONEachRow 灌库(纯标准库,无第三方 CH 客户端)。**无状态**(去重交 ReplacingMergeTree)。
+  JSONEachRow 灌库(纯标准库,无第三方 CH 客户端)。**无状态**(去重交 DedupSkStore)。
   ★归档语义:保留所有样本、按点标质量,不套 collector_bridge 的"五气缺一即丢"(那是喂诊断)★。
   离线自测 7/7(`--selftest`)。连接参数走环境变量(MQTT_BROKER/PORT、DI_*)。
 - **端到端实测**(本机 mosquitto docker :15631 + 本机 DI 库:8123)：停采集器→起 broker→
@@ -158,7 +158,7 @@ cache_ring 本就每台每轮写一行，两种方案写的行数**完全一样*
   路都没有。★这是下一刀的可靠性需求,别塞进本刀免得弄坏已跑通的部分★。
 - **消费端固化为 systemd 服务**(现在是手起 nohup;broker docker 也需固化/或换生产 broker)。
 - **buf 无界**:灌库失败把行放回 buf 无限重试;DI 库 持续宕 + 突发时 buf 会涨爆 → 需上限/落盘。
-- **center.readings 无 TTL**:ReplacingMergeTree 随边缘环循环只增不减,须加保留期 TTL。
+- **center.readings 无 TTL**:DedupSkStore 随边缘环循环只增不减,须加保留期 TTL。
 - DI 库 `default` 用户密码在环境里(DI_PASSWORD),生产应建最小权限专用用户。
 - **C · 结论上送**(下条)：diagnosis/review_event 走 MQTT → 消费端加订阅相应主题入库。
 
@@ -178,7 +178,7 @@ cache_ring 本就每台每轮写一行，两种方案写的行数**完全一样*
 - **★review_event 必须排在 diagnosis 前★**：复检单是未关闭的告警工单(一次故障才两行)，
   diagnosis 积压可达几十万。实测印证：改序前跑满 60s 复检单仍是 0 条，改序后立即送达 ——
   **告警送达会被数据搬运饿死**，顺序不是小事。
-- **中心侧**：`center.diagnosis` / `center.review_event`(ReplacingMergeTree，去重键
+- **中心侧**：`center.diagnosis` / `center.review_event`(DedupSkStore，去重键
   `(公司,站,变压器,edge_id)`，TTL 3 年) + `center.open_reviews` 视图(未关闭工单)。
   消费端 `history_consumer.py` 改为订阅三个主题、按目标表分组批量灌库。自测 10/10。
   ★时区坑★：`reading_ts` 是 C++ 的 UTC，`run_ts`/`event_ts` 是 Python 的**本地时间** ——

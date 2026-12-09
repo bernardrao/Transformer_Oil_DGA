@@ -132,6 +132,29 @@ bash scripts/install.sh show_config     # 核对生效值与来源（口令只�
 `default` 和 `center_sink` 都认证失败。只验 ping 就放行，等于把"口令不对"推到
 编译完成之后才爆。
 
+### 建表语句是 Skd 4.x 写法（依据 SKD_USAGE_GUIDE）
+
+`center_sink/di/*.sql` 用 Skd 的名字写，**写上游名字会直接语法错误**：
+
+| 上游写法 | Skd 4.x 写法 |
+|---|---|
+| `ENGINE = ReplacingMergeTree(ver)` | `ENGINE = DedupSkStore(ver)` |
+| 建表 `ORDER BY (…)` | 建表 `SORT BY (…)`（`SELECT … ORDER BY` 照常） |
+| `String` / `Nullable(T)` / `DateTime64(3,'UTC')` | `VARCHAR` / `Null(T)` / `datetimep(3,'UTC')` |
+| `system.tables` / `system.users` | `sk_info.tables` / `sk_info.users` |
+
+**验证过**：2026-12-09 在隔离实例（Skd 4.20.03）上，旧写法 18 条里 **15 条失败**
+（起点都是 `ORDER BY` 语法错误）；改完后 `db_schema` 真走 HTTP 逐条执行 26 条全过、重跑幂等、
+`db_users` 建出的两个账号权限对（sink 能写、web 写被拒）、物化视图在最小权限账号下照常搬运、
+`soe_debounce_check` 13/0、`center_web` 6 个接口 + `contract_check` 全过。
+**只验了 4.20.x**；`db_check` 在别的版本上会提醒。
+
+★**认证头改名，且旧名是被静默忽略的**★：Skd 4.20 认 `X-Skd-User / X-Skd-Key`、URL 参数、HTTP Basic；
+老的 `X-ClickHouse-User / X-ClickHouse-Key` **不报错、直接被忽略，请求静默退回 `default` 用户**。
+`history_consumer` 原来用的就是后者 —— `default` 无口令时它会以最高权限写入（最小权限设计被绕过），
+`default` 有口令时只表现为 `Authentication failed`。现已改用 Basic，并在**启动时核对 `currentUser()`**，
+和配置的账号对不上就退出。
+
 ### 建表不依赖任何客户端二进制
 
 `db_schema` 全程走 HTTP，**逐条**把四个 `.sql` 发过去。两个原因：

@@ -59,6 +59,11 @@ if not os.environ.get("DI_PASSWORD"):
 
 os.environ["DI_DB"] = TEST_DB          # ★必须在 import db 之前★
 
+#: "线上"那份视图/数据在哪个库 —— ★只读用途★（SHOW CREATE VIEW、⑤ 的真实数据对照）。
+#: 默认 center。做成可覆盖，是为了能在没有 center 库的实例（如隔离测试实例）上，
+#: 拿一个刚用 db_schema 部署出来的库当"线上"，把这些对账真跑起来。
+#: ★建表/删库永远只用 TEST_DB，不受它影响★
+LIVE_DB = os.environ.get("DI_LIVE_DB", "center")
 from center_web.common import db                                    # noqa: E402
 from center_web.api.alerts import SOE_HOLD_SAMPLES                  # noqa: E402
 
@@ -192,7 +197,8 @@ def main():
     # 静默空操作：重跑 schema.sql 不报错、不生效，线上留着旧的无去抖版本。
     # 于是"两处一起改"变成了三处，而第三处（部署态）没有任何东西守。
     # ★重新部署这个视图必须先 DROP 再 CREATE★（同 DI 库-mv-frozen-select 那条坑的普通视图版）。
-    live = ddl("SHOW CREATE VIEW center.alert_events")
+    # ★LIVE_DB 在文件开头定义★（DI_LIVE_DB，默认 center）
+    live = ddl(f"SHOW CREATE VIEW {LIVE_DB}.alert_events")
     chk("groupBitOr" in live,
         "线上视图里有 groupBitOr —— ★没有就是 schema.sql 改了但没重新部署★"
         "（CREATE VIEW IF NOT EXISTS 对已存在的视图是静默空操作，必须先 DROP）")
@@ -209,12 +215,12 @@ def main():
     ddl(f"CREATE DATABASE {TEST_DB}")
     ddl(f"""
         CREATE TABLE {TEST_DB}.readings (
-            company_id LowCardinality(String), station_id LowCardinality(String),
-            transformer_id LowCardinality(String), ts DateTime64(3,'UTC'),
-            device_id LowCardinality(String),
-            event_warn UInt32, event_alarm UInt32, ingest_ts DateTime64(3,'UTC')
-        ) ENGINE = ReplacingMergeTree(ingest_ts)
-        ORDER BY (company_id, station_id, transformer_id, ts)""")
+            company_id LowCardinality(VARCHAR), station_id LowCardinality(VARCHAR),
+            transformer_id LowCardinality(VARCHAR), ts datetimep(3,'UTC'),
+            device_id LowCardinality(VARCHAR),
+            event_warn UInt32, event_alarm UInt32, ingest_ts datetimep(3,'UTC')
+        ) ENGINE = DedupSkStore(ingest_ts)
+        SORT BY (company_id, station_id, transformer_id, ts)""")
 
     # 全部落在最近半小时内，好让 alerts.py 的时间窗收得住
     t0 = datetime.datetime.utcnow() - datetime.timedelta(seconds=5 * len(masks) + 60)
@@ -281,7 +287,7 @@ def main():
             f"D 换位段保持后同时含 bit1 与 bit24：{both[:2]}"
             " —— ★用 max 而不是 groupBitOr 的话 max(2,16777216) 会把 bit1 吞掉★")
 
-        hdr("⑤ 去抖对真实数据的效果（center.readings，只读）")
+        hdr(f"⑤ 去抖对真实数据的效果（{LIVE_DB}.readings，只读）")
         real = db.run(f"""
             SELECT countIf(event_alarm != prev_raw) AS raw,
                    countIf(h != prev_h)             AS held
@@ -296,7 +302,7 @@ def main():
                        groupBitOr(event_alarm) OVER (
                          PARTITION BY transformer_id ORDER BY ts
                          ROWS BETWEEN {SOE_HOLD_SAMPLES - 1} PRECEDING AND CURRENT ROW) AS h
-                FROM center.readings
+                FROM {LIVE_DB}.readings
                 WHERE transformer_id = 'T2' AND ts > now() - INTERVAL 6 HOUR)
               WINDOW w AS (PARTITION BY transformer_id ORDER BY ts
                            ROWS BETWEEN 1 PRECEDING AND CURRENT ROW))""")

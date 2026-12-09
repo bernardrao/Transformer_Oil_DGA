@@ -231,7 +231,7 @@ def main():
     chk("DROP DATABASE IF EXISTS" in pur, "demo_purge 的 DROP 带 IF EXISTS")
     # ★删库前先把要删的东西列出来★ 否则"确认"只核对了一个库名 ——
     # 库名打对了而那个库里躺着三年归档，确认环节一样会通过。
-    chk("system.tables" in pur and "total_rows" in pur,
+    chk("sk_info.tables" in pur and "total_rows" in pur,
         "demo_purge 在确认之前会列出库里有哪些表、多少行")
 
     # ═══════════════════════════════════════════════════════════════════
@@ -291,6 +291,48 @@ def main():
     bad = [f for f in templates
            if "di-admin" in open(os.path.join(TPL_DIR, f), encoding="utf-8").read()]
     chk(not bad, f"没有 systemd 模板读取管理员配置（违规：{bad}）")
+
+    # ═══════════════════════════════════════════════════════════════════
+    hdr("⑪ ★建表语句必须是 Skd 4.x 写法★（依据 SKD_USAGE_GUIDE；本组纯静态，不连库）")
+    # 2026-12-09 在 Skd 4.20.03 上把旧写法的 .sql 跑了一遍：18 条里 15 条失败，
+    # 起点都是 `ORDER BY` 语法错误。这一组防的是"有人照着上游文档/老脚本把旧写法抄回来"。
+    # ★只扫非注释行★：注释里解释"以前叫什么"是合理的。
+    di_dir = os.path.join(_ROOT, "center_sink", "di")
+    BAD = [
+        (r"^ORDER BY \(",                     "建表排序键必须写 SORT BY（ORDER BY 在 CREATE TABLE 里是语法错误）"),
+        (r"\bReplacingMergeTree\b|\b\w*MergeTree\b", "引擎必须用 SkStore 一族（DedupSkStore 等）"),
+        (r"\bNullable\(",                    "可空写 Null(T)"),
+        (r"\bDateTime64\(",                  "亚秒时间写 datetimep(p, 'UTC')"),
+        (r"(?<![A-Za-z_(])String\b",          "字符串类型写 VARCHAR（LowCardinality(VARCHAR)）"),
+        (r"\bsystem\.[a-z_]+",               "系统库叫 sk_info，没有 system"),
+    ]
+    for f in sorted(x for x in os.listdir(di_dir) if x.endswith(".sql")):
+        code = [(i + 1, l) for i, l in enumerate(
+                    open(os.path.join(di_dir, f), encoding="utf-8").read().split("\n"))
+                if not l.lstrip().startswith("--")]
+        # 行尾注释也剥掉（`col Type, -- 说明 String` 不算）
+        code = [(i, re.sub(r"--.*$", "", l)) for i, l in code]
+        hits = []
+        for pat, why in BAD:
+            for i, l in code:
+                if re.search(pat, l):
+                    hits.append(f"{f}:{i} {why}")
+        chk(not hits, f"{f} 没有上游写法" + ("" if not hits else "：" + "；".join(hits[:3])))
+    # 部署脚本里查库元数据也得走 sk_info
+    code = "\n".join(l for l in open(INSTALL_SH, encoding="utf-8").read().split("\n")
+                     if not l.lstrip().startswith("#"))
+    chk("system.tables" not in code and "system.users" not in code,
+        "install.sh 的元数据查询走 sk_info，不碰 system（4.x 上没有这个库）")
+    # ★灌库的认证头★ 实测 X-ClickHouse-User/Key 被 Skd 4.20 直接忽略 —— 不报错，
+    # 静默退回 default 用户。用 Basic，并在启动时核对 currentUser()。
+    hc = open(os.path.join(_ROOT, "center_sink", "ingest", "history_consumer.py"),
+              encoding="utf-8").read()
+    hc_code = "\n".join(l for l in hc.split("\n") if not l.lstrip().startswith("#"))
+    hc_code = re.sub(r'"""(.*?)"""', "", hc_code, flags=re.S)
+    chk('"X-ClickHouse' not in hc_code,
+        "history_consumer 不再用 X-ClickHouse-* 认证头（被 Skd 4.20 忽略 = 静默变 default）")
+    chk("Authorization" in hc_code and "ch_check_identity" in hc_code,
+        "history_consumer 用 Basic 认证，且启动时核对 currentUser()")
 
     print("\n" + "=" * 74)
     print(f"通过 {_pass} / 失败 {_fail}")

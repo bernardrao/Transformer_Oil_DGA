@@ -14,7 +14,7 @@ DI 库。**只读这两张表 + 只写 upload_cursor**，不碰任何诊断逻�
     · 配合 `SqliteStore.purge()` 的规则4：未上送(id > 游标)的 diagnosis 一行都不删 ——
       中心断网超过保留期也不会把还没送出去的结论删掉。
 
-幂等：中心侧按业务键去重（ReplacingMergeTree），重投不会重复计数，所以宁可重发不可漏发。
+幂等：中心侧按业务键去重（DedupSkStore），重投不会重复计数，所以宁可重发不可漏发。
 
 用法：
     python3 -m edge_diagnose.pipeline.result_uploader --selftest       # 纯函数自测，无需 broker

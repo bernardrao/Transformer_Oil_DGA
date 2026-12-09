@@ -15,7 +15,7 @@ cache_ring 经 `{prefix}/history` 上送，报文形如：
 
   · ★归档语义，非诊断输入★：保留所有上送样本（不套 collector_bridge 的"五气缺一即丢"——
     那是喂诊断的规则；档案要全，质量按点标，闸门交给中心诊断/视图）。
-  · ★去重交给 ReplacingMergeTree（按业务键 company/station/transformer/ts）★：QoS1 至少一次
+  · ★去重交给 DedupSkStore（按业务键 company/station/transformer/ts）★：QoS1 至少一次
     会重投，消费端**无状态**、直接插，重复行后台合并期折叠。cursor 只作排序/排查，非身份。
   · ★报警 SOE 不在这里算★：由 `center.alert_events` 视图用窗口函数按变压器相邻行 diff 派生
     （与边缘"每行带当前电平"对偶，幂等可重算）。本模块只把 raw 灌进去。
@@ -226,11 +226,44 @@ def ch_insert(rows: List[Dict], ch: Dict[str, str], table: str = "readings") -> 
     q = f"INSERT INTO {ch['db']}.{table} FORMAT JSONEachRow"
     url = ch["url"] + "/?" + urllib.parse.urlencode({"query": q})
     req = urllib.request.Request(url, data=body, headers={
-        "X-ClickHouse-User": ch["user"],
-        "X-ClickHouse-Key": ch["password"],
+        # ★用标准 HTTP Basic，不用库自家的 X-*-User/-Key 头★
+        # 2026-12-09 在 Skd 4.20.03 上实测：认证头是 X-Skd-User/X-Skd-Key，
+        # 老的 X-ClickHouse-User/Key **被直接忽略 —— 不报错，请求静默退回 default 用户**。
+        # 于是：default 无口令时，本消费端会以最高权限写入（最小权限设计被绕过）；
+        # default 有口令时就是认证失败 —— 而日志里只说 Authentication failed，
+        # 看不出"其实是头没被认"。Basic 与 URL 参数、X-Skd-* 一样被认，且不绑定哪一家。
+        "Authorization": _basic(ch["user"], ch["password"]),
         "Content-Type": "text/plain; charset=utf-8",
     })
     urllib.request.urlopen(req, timeout=15).read()
+
+
+def _basic(user: str, password: str) -> str:
+    import base64
+    return "Basic " + base64.b64encode(f"{user}:{password}".encode("utf-8")).decode("ascii")
+
+
+def ch_whoami(ch: Dict[str, str]) -> str:
+    """用灌库同一套认证问库"我是谁"。"""
+    req = urllib.request.Request(ch["url"] + "/", data=b"SELECT currentUser()",
+                                 headers={"Authorization": _basic(ch["user"], ch["password"])})
+    return urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace").strip()
+
+
+def ch_check_identity(ch: Dict[str, str]) -> None:
+    """★启动自检：库认出来的账号必须就是配置的账号★
+
+    认证被静默忽略的表现是"请求照常成功、只是身份变成了 default" —— 光看
+    HTTP 200 / 灌库成功完全发现不了。这里直接问 currentUser()，对不上就退出，
+    比带着错误的身份一路写下去强。（同 /ping 不验凭据那条：通 ≠ 能用 ≠ 身份对。）
+    """
+    who = ch_whoami(ch)
+    if who != ch["user"]:
+        raise SystemExit(
+            f"★身份对不上★ 配置的账号是 {ch['user']!r}，库认出来的是 {who!r}。"
+            "认证参数大概率被库忽略了（换了库版本/认证头名？），"
+            "再写下去就是以别的身份在写。")
+    print(f"[center_sink] DI 库身份核对通过：{who}", flush=True)
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +272,7 @@ def ch_insert(rows: List[Dict], ch: Dict[str, str], table: str = "readings") -> 
 # 零漏报的可靠性核心：
 #   · **手动 ack**（manual_ack）：收到消息**不**立刻 PUBACK；行落进 DI 库 确认后才
 #     `client.ack(mid)`。消费端崩溃时，未落库的在飞消息因未 PUBACK，会被 broker 在重连后
-#     **重投**（幂等由 ReplacingMergeTree 兜底）→ 不丢。★这是 auto-ack 堵不住的窗口★。
+#     **重投**（幂等由 DedupSkStore 兜底）→ 不丢。★这是 auto-ack 堵不住的窗口★。
 #   · **持久会话**（clean_session=False + 固定 client_id）：broker 跨消费端断连保留订阅与
 #     未确认的 QoS1 消息，重连即重投。（broker 侧还需 persistence=true 才扛 broker 重启。）
 #   · **背压**（max_inflight）：broker 对未 ack 的 QoS1 最多在途 max_inflight 条，消费端不 ack
@@ -277,6 +310,7 @@ def run_consumer(broker: str, port: int, topic_prefix: str,
                  max_inflight: int = MAX_INFLIGHT) -> None:
     import paho.mqtt.client as mqtt
 
+    ch_check_identity(ch)          # ★先核身份再连 broker★ 身份不对就不该开始消费
     stats = Stats()
     # buf 元素 = (mid, qos, 目标表, row)：mid/qos 用于落库后精确 ack 这条消息。
     # 三个主题（history / diagnosis / review_event）共用一个缓冲，按表分组灌库。

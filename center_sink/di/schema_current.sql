@@ -20,38 +20,38 @@
 -- 每台变压器坍缩成一行，表大小恒等于变压器台数。
 CREATE TABLE IF NOT EXISTS center.current_state
 (
-    company_id     LowCardinality(String),
-    station_id     LowCardinality(String),
-    transformer_id LowCardinality(String),
-    ts             DateTime64(3, 'UTC'),
-    device_id      LowCardinality(String),
-    h2             Nullable(Float64),
-    ch4            Nullable(Float64),
-    c2h6           Nullable(Float64),
-    c2h4           Nullable(Float64),
-    c2h2           Nullable(Float64),
-    oil_temp       Nullable(Float64),
-    oil_level      Nullable(Float64),
-    micro_water    Nullable(Float64),
-    gas_content    Nullable(Float64),
-    core_current   Nullable(Float64),
-    clamp_current  Nullable(Float64),
+    company_id     LowCardinality(VARCHAR),
+    station_id     LowCardinality(VARCHAR),
+    transformer_id LowCardinality(VARCHAR),
+    ts             datetimep(3, 'UTC'),
+    device_id      LowCardinality(VARCHAR),
+    h2             Null(Float64),
+    ch4            Null(Float64),
+    c2h6           Null(Float64),
+    c2h4           Null(Float64),
+    c2h2           Null(Float64),
+    oil_temp       Null(Float64),
+    oil_level      Null(Float64),
+    micro_water    Null(Float64),
+    gas_content    Null(Float64),
+    core_current   Null(Float64),
+    clamp_current  Null(Float64),
     -- 预留位，与 center.readings 一一对应（cache_schema.h v4）
-    oil_temp_top      Nullable(Float64),
-    oil_temp_bottom   Nullable(Float64),
-    winding_temp      Nullable(Float64),
-    ambient_temp      Nullable(Float64),
-    ambient_humidity  Nullable(Float64),
-    load_current_a    Nullable(Float64),
-    load_current_b    Nullable(Float64),
-    load_current_c    Nullable(Float64),
-    load_active_power Nullable(Float64),
-    load_rate         Nullable(Float64),
+    oil_temp_top      Null(Float64),
+    oil_temp_bottom   Null(Float64),
+    winding_temp      Null(Float64),
+    ambient_temp      Null(Float64),
+    ambient_humidity  Null(Float64),
+    load_current_a    Null(Float64),
+    load_current_b    Null(Float64),
+    load_current_c    Null(Float64),
+    load_active_power Null(Float64),
+    load_rate         Null(Float64),
     event_warn     UInt32,
     event_alarm    UInt32
 )
-ENGINE = ReplacingMergeTree(ts)          -- 版本列 = ts：留时间最新的那行
-ORDER BY (company_id, station_id, transformer_id);
+ENGINE = DedupSkStore(ts)          -- 版本列 = ts：留时间最新的那行
+SORT BY (company_id, station_id, transformer_id);
 
 -- ── ② 当前诊断结论 ───────────────────────────────────────────────────────────
 -- ★不能与 ① 合成一张表★：DI 库 的物化视图是**绑定单一源表**的，
@@ -62,26 +62,26 @@ ORDER BY (company_id, station_id, transformer_id);
 -- AUTOINCREMENT，单调可靠。同 center.open_reviews 用 argMax(...,edge_id) 的理由。
 CREATE TABLE IF NOT EXISTS center.current_diagnosis
 (
-    company_id     LowCardinality(String),
-    station_id     LowCardinality(String),
-    transformer_id LowCardinality(String),
+    company_id     LowCardinality(VARCHAR),
+    station_id     LowCardinality(VARCHAR),
+    transformer_id LowCardinality(VARCHAR),
     edge_id        Int64,
-    run_ts         String,
-    reading_ts     Nullable(DateTime64(3, 'UTC')),
-    job_type       LowCardinality(String),
-    decision       LowCardinality(String),
-    route          LowCardinality(String),
-    gate_stage     LowCardinality(String),
-    suspected_type String,
-    reason         String
+    run_ts         VARCHAR,
+    reading_ts     Null(datetimep(3, 'UTC')),
+    job_type       LowCardinality(VARCHAR),
+    decision       LowCardinality(VARCHAR),
+    route          LowCardinality(VARCHAR),
+    gate_stage     LowCardinality(VARCHAR),
+    suspected_type VARCHAR,
+    reason         VARCHAR
 )
-ENGINE = ReplacingMergeTree(edge_id)
-ORDER BY (company_id, station_id, transformer_id);
+ENGINE = DedupSkStore(edge_id)
+SORT BY (company_id, station_id, transformer_id);
 
 -- ── ③ 物化视图（先建 MV，再回填）─────────────────────────────────────────────
 -- ★顺序不能反★：MV 只看得见**它建好之后**插入的行。先回填再建 MV，中间那段时间
 -- 插进来的行两边都没有 = 缺口。反过来（先 MV 后回填）最多产生重复行，
--- 而重复对 ReplacingMergeTree 无害。宁可重，不可缺。
+-- 而重复对 DedupSkStore 无害。宁可重，不可缺。
 -- ★★★ 加列时必须 DROP 再 CREATE，`IF NOT EXISTS` 救不了你 ★★★
 -- 物化视图的 SELECT 在**建视图那一刻**就固定了，之后给源表和目标表各 ALTER 一个
 -- 新列，视图**依然按老 SELECT 搬运** —— 新列在 current_state 里永远是 NULL。

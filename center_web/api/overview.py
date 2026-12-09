@@ -4,7 +4,7 @@ api/overview.py — 总览页后端  ↔  frontend/src/pages/index.vue
 三个端点都服务同一个页面：汇总卡片 / 站点表 / 变压器表。
 
 ★读取行数 = 台数，与历史长度无关★
-全部走 `center.current_state`（ReplacingMergeTree，ORDER BY 不含 ts，每台恰好一行）。
+全部走 `center.current_state`（DedupSkStore，ORDER BY 不含 ts，每台恰好一行）。
 实测对比（3 台 / 27 万行历史）：
     走 current_state      3 行 /  146 B /   3 ms
     同样查询走 readings   273,005 行 / 9.6 MiB / 164 ms   ← 随历史线性变慢

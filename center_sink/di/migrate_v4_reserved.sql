@@ -13,29 +13,29 @@ SET allow_experimental_window_functions = 1;
 
 -- ── ① 归档表补列 ─────────────────────────────────────────────────────────────
 ALTER TABLE center.readings
-    ADD COLUMN IF NOT EXISTS oil_temp_top      Nullable(Float64) AFTER clamp_current,
-    ADD COLUMN IF NOT EXISTS oil_temp_bottom   Nullable(Float64) AFTER oil_temp_top,
-    ADD COLUMN IF NOT EXISTS winding_temp      Nullable(Float64) AFTER oil_temp_bottom,
-    ADD COLUMN IF NOT EXISTS ambient_temp      Nullable(Float64) AFTER winding_temp,
-    ADD COLUMN IF NOT EXISTS ambient_humidity  Nullable(Float64) AFTER ambient_temp,
-    ADD COLUMN IF NOT EXISTS load_current_a    Nullable(Float64) AFTER ambient_humidity,
-    ADD COLUMN IF NOT EXISTS load_current_b    Nullable(Float64) AFTER load_current_a,
-    ADD COLUMN IF NOT EXISTS load_current_c    Nullable(Float64) AFTER load_current_b,
-    ADD COLUMN IF NOT EXISTS load_active_power Nullable(Float64) AFTER load_current_c,
-    ADD COLUMN IF NOT EXISTS load_rate         Nullable(Float64) AFTER load_active_power;
+    ADD COLUMN IF NOT EXISTS oil_temp_top      Null(Float64) AFTER clamp_current,
+    ADD COLUMN IF NOT EXISTS oil_temp_bottom   Null(Float64) AFTER oil_temp_top,
+    ADD COLUMN IF NOT EXISTS winding_temp      Null(Float64) AFTER oil_temp_bottom,
+    ADD COLUMN IF NOT EXISTS ambient_temp      Null(Float64) AFTER winding_temp,
+    ADD COLUMN IF NOT EXISTS ambient_humidity  Null(Float64) AFTER ambient_temp,
+    ADD COLUMN IF NOT EXISTS load_current_a    Null(Float64) AFTER ambient_humidity,
+    ADD COLUMN IF NOT EXISTS load_current_b    Null(Float64) AFTER load_current_a,
+    ADD COLUMN IF NOT EXISTS load_current_c    Null(Float64) AFTER load_current_b,
+    ADD COLUMN IF NOT EXISTS load_active_power Null(Float64) AFTER load_current_c,
+    ADD COLUMN IF NOT EXISTS load_rate         Null(Float64) AFTER load_active_power;
 
 -- ── ② 当前状态表补列 ─────────────────────────────────────────────────────────
 ALTER TABLE center.current_state
-    ADD COLUMN IF NOT EXISTS oil_temp_top      Nullable(Float64) AFTER clamp_current,
-    ADD COLUMN IF NOT EXISTS oil_temp_bottom   Nullable(Float64) AFTER oil_temp_top,
-    ADD COLUMN IF NOT EXISTS winding_temp      Nullable(Float64) AFTER oil_temp_bottom,
-    ADD COLUMN IF NOT EXISTS ambient_temp      Nullable(Float64) AFTER winding_temp,
-    ADD COLUMN IF NOT EXISTS ambient_humidity  Nullable(Float64) AFTER ambient_temp,
-    ADD COLUMN IF NOT EXISTS load_current_a    Nullable(Float64) AFTER ambient_humidity,
-    ADD COLUMN IF NOT EXISTS load_current_b    Nullable(Float64) AFTER load_current_a,
-    ADD COLUMN IF NOT EXISTS load_current_c    Nullable(Float64) AFTER load_current_b,
-    ADD COLUMN IF NOT EXISTS load_active_power Nullable(Float64) AFTER load_current_c,
-    ADD COLUMN IF NOT EXISTS load_rate         Nullable(Float64) AFTER load_active_power;
+    ADD COLUMN IF NOT EXISTS oil_temp_top      Null(Float64) AFTER clamp_current,
+    ADD COLUMN IF NOT EXISTS oil_temp_bottom   Null(Float64) AFTER oil_temp_top,
+    ADD COLUMN IF NOT EXISTS winding_temp      Null(Float64) AFTER oil_temp_bottom,
+    ADD COLUMN IF NOT EXISTS ambient_temp      Null(Float64) AFTER winding_temp,
+    ADD COLUMN IF NOT EXISTS ambient_humidity  Null(Float64) AFTER ambient_temp,
+    ADD COLUMN IF NOT EXISTS load_current_a    Null(Float64) AFTER ambient_humidity,
+    ADD COLUMN IF NOT EXISTS load_current_b    Null(Float64) AFTER load_current_a,
+    ADD COLUMN IF NOT EXISTS load_current_c    Null(Float64) AFTER load_current_b,
+    ADD COLUMN IF NOT EXISTS load_active_power Null(Float64) AFTER load_current_c,
+    ADD COLUMN IF NOT EXISTS load_rate         Null(Float64) AFTER load_active_power;
 
 -- ── ③ ★重建物化视图★ 这一步漏了 = 新列永远 NULL 且无任何报错 ────────────────
 -- 物化视图的 SELECT 在建视图时固定，ALTER 源表和目标表都不会改它。

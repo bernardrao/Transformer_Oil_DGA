@@ -17,7 +17,7 @@
 
 | 路径 | 作用 |
 |---|---|
-| `di/schema.sql` | 建库表 + 两个视图（ReplacingMergeTree 按业务键去重；窗口函数 diff 出报警 SOE） |
+| `di/schema.sql` | 建库表 + 两个视图（DedupSkStore 按业务键去重；窗口函数 diff 出报警 SOE） |
 | `di/schema_current.sql` | 「当前状态」每台一行的表 + 物化视图 + 回填（总览页的地基） |
 | `di/schema_waveform.sql` | 局放(含噪声)/振动的**特征值**长表。★中心只收计算值，原始波形留边缘★ |
 | `di/migrate_v4_reserved.sql` | 给**已部署**的库补 v4 预留列 + ★重建物化视图★ + 回填 |

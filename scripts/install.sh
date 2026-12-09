@@ -671,11 +671,15 @@ db_check() {    # DI 库通不通 + 什么版本
     local v
     v=$(_di_sql "SELECT version()") || { _die "管理员认证失败：$v"; return 1; }
     _info "版本 $v"
-    # ★版本不是装饰★ SOE 视图依赖 21.8 那套实验性窗口函数的行为，
-    # 换大版本必须先跑 soe_debounce_check 再信那套 SOE（见 schema.sql 顶部）。
+    # ★版本不是装饰★ SOE 视图依赖窗口函数的行为，建表语法也随大版本变
+    # （4.x 起 建表 ORDER BY→SORT BY、引擎名 上游的 MergeTree 一族→SkStore 一族，认证头也改名）。
+    # 已验证：21.8（老写法，已不再维护）、4.20.03（2026-12-09 在隔离实例上
+    # 把 db_schema / db_users / soe_debounce_check / center_web 接口全跑过）。
+    # 别的版本必须先跑 soe_debounce_check 再信那套 SOE（见 schema.sql 顶部）。
     case "$v" in
-        21.8*) : ;;
-        *) _warn "★本项目的 SOE 视图是在 21.8 上验证的，当前是 $v★"
+        4.20.*) : ;;
+        *) _warn "★本项目的建表语句与 SOE 视图只在 Skd 4.20.x 上验证过，当前是 $v★"
+           _warn "  建表语句用的是 4.x 写法（SORT BY / DedupSkStore），旧版会语法错误"
            _warn "  装完务必跑：bash $IC_SRC/scripts/stack.sh test  看 soe_debounce 那条" ;;
     esac
 }
@@ -727,7 +731,7 @@ PY
     # ★视图必须回头验★ CREATE VIEW IF NOT EXISTS 对**已存在**的视图是静默空操作：
     # 改了 SOE 口径却忘了 DROP，库里跑的还是老视图，而脚本一路绿灯。
     local views
-    views=$(_di_sql "SELECT name FROM system.tables WHERE database='$target' AND engine='View' ORDER BY name FORMAT TSV")
+    views=$(_di_sql "SELECT name FROM sk_info.tables WHERE database='$target' AND engine='View' ORDER BY name FORMAT TSV")
     _info "视图：$(echo "$views" | tr '\n' ' ')"
     _warn "★改过 SOE 口径的话，视图要先 DROP 再建★ —— 本函数不会替你删"
     _warn "  验证：bash $IC_SRC/scripts/stack.sh test   看 soe_debounce 那条"
@@ -739,8 +743,8 @@ db_users() {    # 建两个最小权限账号 + 写凭据文件
     local target="${1:-$DI_DB_NAME}"
     # ★先看库支不支持 SQL 建账号★ 账号也可能是 users.xml 管的，那就不是脚本的活。
     local probe
-    if ! probe=$(_di_sql "SELECT name FROM system.users FORMAT TSV"); then
-        _die "读不到 system.users：$probe"
+    if ! probe=$(_di_sql "SELECT name FROM sk_info.users FORMAT TSV"); then
+        _die "读不到 sk_info.users：$probe"
         _warn "  这台机器的账号可能由配置文件（users.xml 一类）管理 —— 那就不能用 SQL 建。"
         _warn "  请手工建两个账号并把口令写进 $IC_CRED_DIR/center-{sink,web}.env，然后跳过本步。"
         return 1
@@ -962,7 +966,7 @@ TIP
     local inv irc
     if _di_need_admin; then
         inv=$(_di_sql "SELECT name, engine, formatReadableSize(total_bytes), total_rows
-                       FROM system.tables WHERE database='$target'
+                       FROM sk_info.tables WHERE database='$target'
                        ORDER BY name FORMAT TSV"); irc=$?
         # ★必须看返回码★ _di_sql 失败时把库的报错原文打在 stdout 上
         # （这个库连错误也用 200 返回）。不看 rc 的话，"Authentication failed"
@@ -1048,7 +1052,7 @@ list() {
 
   演示环境的零件（all_demo 会按序调用，也可单独跑）
     preflight              装机前自检（gcc-9/cmake/docker/库连通/前端 dist/依赖源码）
-    db_check               DI 库通不通 + 版本（非 21.8 会提醒去验 SOE 视图）
+    db_check               DI 库通不通 + 版本（非 4.20.x 会提醒去验建表与 SOE 视图）
     db_schema  [库名]      建库建表建视图（HTTP 逐条发，★不依赖任何客户端二进制★）
     db_users   [库名]      建 center_sink(读写)/center_web(只读)，口令随机、只写 600 的 env
     migrate_credentials    老机器：把 /etc/dga/*.env 里的 CLICKHOUSE_* 换成 DI_*
