@@ -229,6 +229,42 @@ def main():
     pur = src[src.index("demo_purge()"):]
     chk("DI_YES" in pur and "read -r" in pur, "demo_purge 有二次确认（或显式 DI_YES=1）")
     chk("DROP DATABASE IF EXISTS" in pur, "demo_purge 的 DROP 带 IF EXISTS")
+    # ★删库前先把要删的东西列出来★ 否则"确认"只核对了一个库名 ——
+    # 库名打对了而那个库里躺着三年归档，确认环节一样会通过。
+    chk("system.tables" in pur and "total_rows" in pur,
+        "demo_purge 在确认之前会列出库里有哪些表、多少行")
+
+    # ═══════════════════════════════════════════════════════════════════
+    hdr("⑨ 模拟源的演示场景（★默认必须是会产生报警事件的那套★）")
+    # 掩码按类别编码，所以"数字在动"不等于"有 SOE 事件"。steady 那套实测
+    # 三台的掩码几乎恒定 → 中心 SOE 页是空的，而且不报错。
+    rc, out = sh("echo $IC_DGA_SCENARIO::$IC_DGA_TOUR_STEP_SEC")
+    chk("tour" in out, f"IC_DGA_SCENARIO 默认 tour（实际 {out.strip()}）"
+                       " —— 默认成 steady 的话演示环境装完是个空页面")
+    step = 0
+    try:
+        step = float(out.split("::")[1].strip())
+    except (IndexError, ValueError):
+        pass
+    # 采集器 poll_interval=5s、SOE_HOLD_SAMPLES=5 → 复位要连续 25 秒不置位
+    chk(step > 25, f"台阶 {step:g}s > 25s（poll 5s × HOLD 5）"
+                   " —— 短于这个数，CLEAR 事件会被去抖静默吃掉")
+    tpl = os.path.join(TPL_DIR, "dga-61850-source.service.in")
+    if os.path.exists(tpl):
+        t = open(tpl, encoding="utf-8").read()
+        # ★场景要写进单元★ 只在 all_demo 里 export 的话，单独跑一次
+        # install_units 就把场景静默换回默认，页面空了也不报错。
+        chk("DGA_SCENARIO=@SCENARIO@" in t,
+            "单元模板里把场景渲进 Environment=（不是只靠 all_demo 临时 export）")
+    else:
+        print("  · 提示：没有 dga-61850-source.service.in，⑨ 跳过（不是通过）")
+    # 拼错的场景名必须当场炸：模拟源对不认识的名字返回 2，而单元是
+    # Restart=always —— 不拦的话就是无穷重启，而 is-enabled 看着正常。
+    rc, out = sh('install_units edge', env={
+        "IC_DGA_SCENARIO": "tourx",
+        "IC_UNIT_DIR": tempfile.mkdtemp(prefix="install_check_scn_")})
+    chk(rc != 0 and "tourx" in out,
+        f"IC_DGA_SCENARIO 拼错时 install_units 当场失败（rc={rc}）")
 
     print("\n" + "=" * 74)
     print(f"通过 {_pass} / 失败 {_fail}")

@@ -46,6 +46,17 @@ IC_CRED_DIR="${IC_CRED_DIR:-/etc/dga}"
 #: —— 测试若自己抄一份替换逻辑，本文件改了而测试照旧通过，那种测试等于没有。
 #: 覆盖成别的目录时自动不 daemon-reload（那是对真实 systemd 的操作）。
 IC_UNIT_DIR="${IC_UNIT_DIR:-/etc/systemd/system}"
+#: 模拟数据源的演示场景，渲进 dga-61850-source.service。
+#: ★默认 tour★：steady 那套的报警掩码几乎恒定（T1 恒 0、T3 全程恒定越一级、
+#: 只有 T2 的乙炔跨 danger 那一下会动），装完中心 SOE 页是空的，**而且不报错**。
+#: steady 不删 —— 它是 SOE 去抖那组实测数字的夹具，要用就显式指定。
+#: 这套场景到底跨不跨阈值，由 edge_datasource/tests/test_demo_scenario.py
+#: 拿**采集器自己那份评估器**算出来钉住，不靠人读台阶表。
+IC_DGA_SCENARIO="${IC_DGA_SCENARIO:-tour}"
+#: tour 的台阶秒数（9 个台阶一轮）。★必须 > poll_interval × SOE_HOLD_SAMPLES
+#: = 5×5 = 25 秒★，否则"退回正常"跨不过去抖窗，CLEAR 事件会被静默吃掉。
+#: 想快点看完一轮：IC_DGA_TOUR_STEP_SEC=60（9 分钟一轮）。
+IC_DGA_TOUR_STEP_SEC="${IC_DGA_TOUR_STEP_SEC:-600}"
 
 _G='\033[0;32m'; _Y='\033[1;33m'; _R='\033[0;31m'; _N='\033[0m'
 _info() { echo -e "${_G}[INFO]${_N}  $*"; }
@@ -399,6 +410,14 @@ install_credentials() {
 install_units() {   # 渲染模板 → /etc/systemd/system。参数：组名或单元名，默认 edge+timers
     local groups=("$@"); [ $# -eq 0 ] && groups=(edge timers)
     _step "安装 systemd 单元：${groups[*]}"
+    # ★场景名拼错要在这里炸，不能等运行时★ 模拟源对不认识的名字返回 2，
+    # 而单元是 Restart=always —— 表现是无穷重启，journal 里刷同一行，
+    # 而 `systemctl is-enabled` 还是 enabled、status 一眼看过去像"在起"。
+    case "$IC_DGA_SCENARIO" in
+        steady|tour) ;;
+        *) _die "IC_DGA_SCENARIO=$IC_DGA_SCENARIO 不认识（只能 steady 或 tour）"
+           return 1 ;;
+    esac
     install_credentials || return 1
     local n=0
     while read -r u; do
@@ -407,10 +426,13 @@ install_units() {   # 渲染模板 → /etc/systemd/system。参数：组名或�
         # ★整文件替换，不逐行处理★ 多行 ExecStart 带续行反斜杠，
         # 逐行 sed / while read 会把续行和缩进弄坏，而 systemd 对缩进敏感。
         sudo mkdir -p "$IC_UNIT_DIR"
-        python3 - "$tpl" "$IC_SRC" "$IC_BUILD" "$IC_RUN" <<'PY' | sudo tee "$IC_UNIT_DIR/$u" >/dev/null
+        python3 - "$tpl" "$IC_SRC" "$IC_BUILD" "$IC_RUN" \
+                 "$IC_DGA_SCENARIO" "$IC_DGA_TOUR_STEP_SEC" \
+                 <<'PY' | sudo tee "$IC_UNIT_DIR/$u" >/dev/null
 import sys
 t = open(sys.argv[1], encoding='utf-8').read()
-for k, v in (('@SRC@', sys.argv[2]), ('@BUILD@', sys.argv[3]), ('@RUN@', sys.argv[4])):
+for k, v in (('@SRC@', sys.argv[2]), ('@BUILD@', sys.argv[3]), ('@RUN@', sys.argv[4]),
+             ('@SCENARIO@', sys.argv[5]), ('@TOURSTEP@', sys.argv[6])):
     t = t.replace(k, v)
 sys.stdout.write(t)
 PY
@@ -783,6 +805,11 @@ TIP
     _step "演示环境就绪"
     bash "$IC_SRC/scripts/stack.sh" status
     _info "页面：:15680 边缘HMI  :15681 边缘高级版  :15690 中心看板"
+    _info "模拟源场景 $IC_DGA_SCENARIO，台阶 ${IC_DGA_TOUR_STEP_SEC}s × 9 = 一轮 $((IC_DGA_TOUR_STEP_SEC * 9 / 60)) 分钟"
+    _info "  T1 全程正常 / T2 局放逐级发展→检修复原 / T3 过热+一次负荷高峰"
+    _warn "★中心 SOE 页要等事件攒出来★ 第一条 SET 在一两分钟内就有（乙炔检出），"
+    _warn "  但一轮完整的升级+复原要 $((IC_DGA_TOUR_STEP_SEC * 9 / 60)) 分钟。想快点看完："
+    _warn "  IC_DGA_TOUR_STEP_SEC=60 bash $0 install_units edge && sudo systemctl restart dga-61850-source"
     _warn "★这三个页面都没有鉴权★，别映射到公网"
 }
 
@@ -845,6 +872,23 @@ demo_purge() {  # ★清理：删数据，不删代码★
     · systemd 单元（edge/north/center/timers）
   ★不会删★：源码、编译产物、$IC_CRED_DIR 里的凭据、DI 库本身
 TIP
+    # ★先把要删的东西摆出来再问★ "DROP DATABASE center" 这句话本身不含信息量：
+    # 看不见里面是三张演示表还是三年归档。库名打错一个字母、或者 DI_DB_NAME
+    # 被某个 env 文件改过，确认环节照样会通过 —— 因为要确认的只是那个名字。
+    if _di_need_admin 2>/dev/null; then
+        local inv
+        inv=$(_di_sql "SELECT name, engine, formatReadableSize(total_bytes), total_rows
+                       FROM system.tables WHERE database='$target'
+                       ORDER BY name FORMAT TSV")
+        if [ -n "$inv" ]; then
+            echo "  ── 库 $target 现在有（名字 / 引擎 / 占用 / 行数）──"
+            printf '%s\n' "$inv" | sed 's/^/    /'
+        else
+            echo "  ── 库 $target 里一张表都没有（或者这个库不存在）──"
+        fi
+    else
+        _warn "没有管理员口令，列不出要删什么 —— 下面的确认等于只核对了库名"
+    fi
     if [ "$DI_YES" != 1 ]; then
         if [ ! -t 0 ]; then _die "非交互模式要清理请显式 DI_YES=1"; return 1; fi
         printf "  确认清理？把库名打出来确认 [$target]: " >&2

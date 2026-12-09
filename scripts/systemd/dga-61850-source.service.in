@@ -10,6 +10,13 @@ StartLimitIntervalSec=0
 Type=simple
 User=root
 WorkingDirectory=@RUN@
+# ★场景不能靠"谁记得去设"★ 默认 tour（会跨阈值、中心 SOE 页才有事件）。
+# steady 那套 20 秒锯齿的掩码几乎恒定，装完是个空页面**而且不报错** ——
+# 所以把默认写进单元，而不是只在 all_demo 里 export 一下：
+# 后者的话，单独跑一次 install_units 就会把场景静默换回去。
+# 覆盖：IC_DGA_SCENARIO=steady bash scripts/install.sh install_units edge
+Environment=DGA_SCENARIO=@SCENARIO@
+Environment=DGA_TOUR_STEP_SEC=@TOURSTEP@
 ExecStart=@BUILD@/dga_61850_server 15638
 Restart=always
 RestartSec=3

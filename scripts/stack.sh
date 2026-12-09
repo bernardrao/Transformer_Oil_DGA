@@ -287,6 +287,16 @@ cmd_test(){
     [ -x "$BUILD/$tool" ] || \
       (cd "$BUILD" && cmake --build . --target "$tool" -j4 >/dev/null 2>&1) || true
   done
+  # ★"演示环境装完是个空页面"这条也要有回归★ 掩码按类别编码，所以
+  # "三台的数字一直在动"与"有 SOE 事件"是两件事 —— 2026-12-09 实测
+  # 现网 30 天归档里 T1 掩码恒 0、T3 恒定越一级，alert_events 整表为空，
+  # 而链路全绿、页面只说"没有数据"。这条跑真的模拟源 + 真的评估器来钉。
+  if [ -x "$BUILD/dga_61850_server" ] && [ -x "$BUILD/alert_fixture_dump" ]; then
+    run "datasource demo_scenario" python3 "$SRC/edge_datasource/tests/test_demo_scenario.py"
+  else
+    printf "  %-38s %s\n" "datasource demo_scenario" \
+           "$(warn '缺 dga_61850_server/alert_fixture_dump')"; skip=$((skip+1))
+  fi
   for t in tests/test_purge_retention.py tests/test_real_dga_cases.py \
            tests/test_dga_2321.py tests/test_dga_2321_improved.py \
            tests/test_gas_levels_and_rate.py tests/test_threshold_consistency.py \

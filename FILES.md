@@ -167,16 +167,25 @@
 `simulators/{modbus,iec104,opcua,dlt}_sim.py` + `run_all.py`；
 `src/dga_61850_server.c` 等 = IEC 61850 服务器示例(含 .icd 模型)。**这里没有 MQTT broker**。
 
+| 文件 | 说明 |
+|---|---|
+| `src/dga_61850_server.c` | 三台变压器 × 16 个量的 61850 服务端（运行时动态建模，本机没 Java 跑不了 genmodel）。**两套场景**由 `DGA_SCENARIO` 选：`tour`(默认，逐级跨阈值、SET+CLEAR 都有) / `steady`(20 秒锯齿，★SOE 去抖那组实测数字的夹具，掩码几乎恒定★)。`DGA_DUMP_SEC=N` = **只算不发**，把 N 个仿真秒打成 CSV 后退出，不开端口 —— 格式正好是 `alert_fixture_dump` 吃的那种 |
+| `tests/test_demo_scenario.py` | ★"演示装完是个空页面"这条的回归★ 掩码按**类别**编码，所以「数字在动」≠「掩码在动」≠「有 SOE 事件」。跑真模拟源 + 真评估器(采集器自己的 `evaluateAlerts`)，Python **只做** SOE 去抖那一层；三样一个都不复制。还钉了"台阶 <25s 会静默吃掉 CLEAR 而 SET 一次不少"这条方向安全 |
+
+★场景写在单元模板的 `Environment=` 里，不是靠 `all_demo` 临时 export★ ——
+否则单独跑一次 `install_units` 就把场景静默换回去，而页面空了不报错。
+默认台阶 600 秒由 `IC_DGA_TOUR_STEP_SEC` 覆盖，**必须 > 25 秒**（poll 5s × HOLD 5）。
+
 ---
 
 ## center_sink — 中心侧消费入库
 
 | 文件 | 说明 |
 |---|---|
-| `DI 库/schema.sql` | `center.readings`/`diagnosis`/`review_event`(均 ReplacingMergeTree，★按业务键去重★、TTL 3 年) + 两个视图：`alert_events`(报警 SOE) `open_reviews`(未关闭工单) |
-| `DI 库/schema_current.sql` | 「当前状态」表 `current_state`/`current_diagnosis`（每台一行）+ 物化视图 + 回填。★加列必须 DROP 再 CREATE 视图★ |
-| `DI 库/schema_waveform.sql` | 局放(含噪声)`pd_features` 与振动 `vib_features` **特征值**长表（`subsystem`+`channel_no`）。★中心只收计算值，原始波形留边缘★ |
-| `DI 库/migrate_v4_reserved.sql` | 给**已部署**的库补 v4 预留列 + 重建物化视图 + 回填。建表语句是 `IF NOT EXISTS`，光跑 schema.sql 线上一列都不会多 |
+| `di/schema.sql` | `center.readings`/`diagnosis`/`review_event`(均 ReplacingMergeTree，★按业务键去重★、TTL 3 年) + 两个视图：`alert_events`(报警 SOE) `open_reviews`(未关闭工单) |
+| `di/schema_current.sql` | 「当前状态」表 `current_state`/`current_diagnosis`（每台一行）+ 物化视图 + 回填。★加列必须 DROP 再 CREATE 视图★ |
+| `di/schema_waveform.sql` | 局放(含噪声)`pd_features` 与振动 `vib_features` **特征值**长表（`subsystem`+`channel_no`）。★中心只收计算值，原始波形留边缘★ |
+| `di/migrate_v4_reserved.sql` | 给**已部署**的库补 v4 预留列 + 重建物化视图 + 回填。建表语句是 `IF NOT EXISTS`，光跑 schema.sql 线上一列都不会多 |
 | `ingest/history_consumer.py` | 订阅**三个**主题(history/diagnosis/review_event) → 归一 → 按表分组灌 DI 库；★persist-then-ack(落库后才 PUBACK) + 持久会话 + 背压★；`--selftest` 10/10。★`NUMERIC_COLS` 漏一个点名 = 中心静默丢弃★ |
 | `ingest/bridge_map.json` | device_id → (公司/站/变压器) 映射 |
 | `ingest/collector_bridge.py` | **旧的**可选路径：MQTT `/batch` → SQLite readings（喂诊断用，不是本归档路径） |

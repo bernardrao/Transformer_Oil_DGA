@@ -95,7 +95,17 @@ int main(int argc, char** argv) {
         in.c2h2 = sig(col(r, "C2H2"));
         in.co   = sig(col(r, "CO"));
         in.co2  = sig(col(r, "CO2"));
-        // 其余辅助量 CSV 里没有 → present=false → 一律不表态（不是正常）
+        // ★辅助量：有这些列就读，没有就保持 present=false（"不表态"，不是正常）★
+        // dga_2321.csv 没有这几列 → col() 返回空 → 行为与加这段之前**完全一致**。
+        // 加它们是为了让模拟源的 CSV（dga_61850_server 的 DGA_DUMP_SEC 输出）
+        // 能走同一个评估器：那边油温是会动的，而油温跨 95 会置 bit24 ——
+        // 少读一列就会把现场真实存在的报警位算丢，然后"验证通过"。
+        in.oil_temp      = sig(col(r, "oil_temp"));
+        in.oil_level     = sig(col(r, "oil_level"));
+        in.micro_water   = sig(col(r, "micro_water"));
+        in.gas_content   = sig(col(r, "gas_content"));
+        in.core_current  = sig(col(r, "core_current"));
+        in.clamp_current = sig(col(r, "clamp_current"));
 
         const AlertResult res = evaluateAlerts(in, lim);
         out.push_back({{"label", label},

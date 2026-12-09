@@ -23,6 +23,46 @@
  *     T2 局放   —— 氢气持续爬升 + 可检出乙炔            → 判别应为「复检」
  *     T3 过热   —— 乙烯偏高 + 油温偏高                  → 判别应为「复检」
  *
+ * ═══════════════════════════════════════════════════════════════════════════
+ *  两套场景：DGA_SCENARIO=steady | tour（默认 tour）
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * ★为什么要加 tour：原来那套 20 秒锯齿演示起来一条报警事件都出不来★
+ *   报警掩码是**按类别**编码的（bit1 = 五种气体任一越阈），所以"数字在动"
+ *   跟"掩码在动"是两件事。拿 steady 实测（2026-12-09，现网 30 天归档）：
+ *       T1  掩码恒 0                      —— 0 个取值变化
+ *       T2  只有乙炔跨 danger=2 那一下    —— 2 个取值
+ *       T3  c2h4>50 / 总烃≥150 / 油温≥85 全程恒定成立 —— 1 个取值
+ *   于是 center.alert_events 整表为空，中心 SOE 页一片空白，而链路其实是通的。
+ *   ★更坏的是它不报错★：页面只是"没有数据"，看不出是没事件还是链路断了。
+ *
+ *   steady 保留不删：它是 SOE 去抖（SOE_HOLD_SAMPLES=5）那组实测数字
+ *   （乙炔在 1.58~2.18 之间贴着 danger=2 抖、6 小时 2158 条）的夹具。
+ *
+ * ★tour 的设计约束，改台阶表之前请先读★
+ *   ① 跨阈值要**单调斜坡**，不要在阈值附近来回。贴着阈值抖就是去抖层
+ *      存在的理由，用它当演示等于把那条病当成功能展示。
+ *   ② 复位（CLEAR）要连续 5 拍不再置位才认账（去抖）；采集器 5 秒一拍，
+ *      所以"退回阈值以下"的那一段必须 ≥25 秒 —— 台阶默认 600 秒，够。
+ *      ★置位不受影响★：SET 当拍就透出，去抖从不延迟进入报警。
+ *   ③ 节奏别太快。T3 若 5 分钟一个来回，一天 288 对 SET/CLEAR，会把 T2
+ *      那条逐级发展的线索埋掉 —— 「天天都在告警」＝「从不告警」。
+ *   ④ 气体只会累积，不会自己掉下去。所以 CLEAR 由**油温**（真能回落）产生，
+ *      气体走单调上升 + 一次**标注为检修复原**的归零。
+ *   ⑤ ★时间是压缩的★：一次本应几个月的发展被压进 90 分钟，气体变化**速率**
+ *      没有物理意义，速率判据会被点亮、复检单会开出来 —— 那是预期行为。
+ *
+ * 环境变量
+ *     DGA_SCENARIO=steady|tour   场景，默认 tour
+ *     DGA_TOUR_STEP_SEC=600      tour 每个台阶多少秒（9 个台阶一个周期）
+ *                                想快点看完：=60 → 9 分钟一轮
+ *     DGA_DUMP_SEC=5400          ★只算不发★：把 N 个仿真秒的测点打成 CSV 到
+ *                                stdout 后退出，**不开服务端、不占端口**。
+ *                                格式正好是 alert_fixture_dump 吃的那种，于是
+ *                                "这套场景到底能不能让掩码动"可以离线验证 ——
+ *                                见 edge_datasource/tests/test_demo_scenario.py
+ *     DGA_DUMP_STEP=5            dump 的采样间隔，默认与采集器 poll_interval 同
+ *
  * 编译: bash test/iec61850_server/build.sh   （产出 dga_61850_server）
  * 运行: ./dga_61850_server 15638
  */
@@ -32,6 +72,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 static int running = 0;
 
@@ -178,9 +219,184 @@ static void push(IedServer srv, DgaNode* n,
     pushEnv(srv, n);
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+ *  场景
+ * ══════════════════════════════════════════════════════════════════════════ */
+typedef enum { SCN_STEADY = 0, SCN_TOUR = 1 } Scenario;
+
+/* 测点下标。★顺序与下面台阶表的行一一对应★，插一行要同时改这里。 */
+enum { P_H2 = 0, P_CH4, P_C2H6, P_C2H4, P_C2H2, P_OILTMP, P_N };
+
+#define TOUR_KNOTS 9
+
+/* tour 的台阶表：[测点][台阶]。台阶之间线性过渡，最后一个台阶线性回到第一个
+ * （那一段就是 T2 的「检修复原」/ T3 的「降负荷」）。
+ *
+ * ★阈值在 standards/custom_limit_policy.json，不在这里★ 本表只放"走到哪"，
+ * 不抄任何一个阈值数字 —— 抄一遍就是第五份口径。这套台阶**确实跨过**了哪些
+ * 阈值，由 test_demo_scenario.py 拿采集器自己的评估器算出来对账。 */
+
+/* T1 正常基线：全程贴地，掩码恒 0。★乙炔必须恒为 0★ —— 诊断侧
+ * C2H2_DETECT=0.0，任何可检出的乙炔都是放电指纹，给个"看起来很小"的 0.1
+ * 也会被一路判进复检，那就不是"正常台"了。 */
+static const double TOUR_T1[P_N][TOUR_KNOTS] = {
+    /* h2       */ { 18.0, 19.0, 20.0, 21.0, 21.0, 20.0, 19.0, 18.0, 18.0 },
+    /* ch4      */ {  6.0,  6.2,  6.5,  6.8,  6.8,  6.5,  6.2,  6.0,  6.0 },
+    /* c2h6     */ {  3.5,  3.6,  3.7,  3.8,  3.8,  3.7,  3.6,  3.5,  3.5 },
+    /* c2h4     */ {  2.0,  2.1,  2.2,  2.3,  2.3,  2.2,  2.1,  2.0,  2.0 },
+    /* c2h2     */ {  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0 },
+    /* oil_temp */ { 52.0, 54.0, 56.0, 58.0, 58.0, 56.0, 54.0, 52.0, 52.0 },
+};
+
+/* T2 局放逐级发展 → 检修复原。
+ * ★整条严重度梯子由乙炔一个量驱动★，氢气刻意停在注意值以下（最高 95）。
+ * 理由：掩码按类别编码，bit1 取五种气体的**最高电平**；若氢气先跨了自己的
+ * 注意值，乙炔随后跨 0.3 就不再产生任何新的掩码取值 —— 事件数凭空少一个，
+ * 而两个量的曲线都在动，看不出少了。让一个量独占梯子，每一级都对应一次事件。
+ * 乙炔 0 → 0.15(检出) → 0.5 → 1.5 → 3.0 → 6.0，逐级跨完四级阈值。 */
+static const double TOUR_T2[P_N][TOUR_KNOTS] = {
+    /* h2       */ { 60.0, 65.0, 72.0, 80.0, 88.0, 95.0, 95.0, 70.0, 60.0 },
+    /* ch4      */ { 22.0, 23.0, 24.0, 26.0, 28.0, 30.0, 30.0, 24.0, 22.0 },
+    /* c2h6     */ {  5.0,  5.5,  6.0,  6.5,  7.0,  8.0,  8.0,  6.0,  5.0 },
+    /* c2h4     */ {  4.0,  4.5,  5.0,  6.0,  7.0,  8.0,  8.0,  5.0,  4.0 },
+    /* c2h2     */ {  0.0, 0.15,  0.5,  1.5,  3.0,  6.0,  6.0,  0.0,  0.0 },
+    /*            ↑ 台阶6→7 这一段是**检修复原**（脱气/换油），不是传感器抖动。 */
+    /* oil_temp */ { 58.0, 58.5, 59.0, 60.0, 61.0, 62.0, 62.0, 59.0, 58.0 },
+};
+
+/* T3 过热 + 一次负荷高峰。
+ * 烃类全程偏高且**恒定越一级**（乙烯一直在 50 以上、总烃一直在 150 以上），
+ * 于是 bit1/bit3 常置 —— 这本身是要演示的东西：常置的位不会反复产生事件。
+ * 会动的只有油温：72 → 97 → 72。★CLEAR 事件全靠它★，因为油温是这套测点里
+ * 唯一**物理上真能回落**的量（负荷降下来就降），气体不会自己变少。 */
+static const double TOUR_T3[P_N][TOUR_KNOTS] = {
+    /* h2       */ { 25.0, 26.0, 28.0, 30.0, 32.0, 32.0, 30.0, 27.0, 25.0 },
+    /* ch4      */ { 90.0, 95.0,100.0,108.0,115.0,115.0,105.0, 95.0, 90.0 },
+    /* c2h6     */ { 40.0, 42.0, 45.0, 48.0, 52.0, 52.0, 47.0, 43.0, 40.0 },
+    /* c2h4     */ { 75.0, 78.0, 82.0, 88.0, 92.0, 95.0, 90.0, 80.0, 76.0 },
+    /* c2h2     */ {  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0 },
+    /* oil_temp */ { 72.0, 79.0, 86.0, 97.0, 97.0, 88.0, 80.0, 72.0, 72.0 },
+};
+
+/* 分段线性插值。★单调的斜坡，不是抖动★：相邻台阶之间只走一个方向，
+ * 所以每条阈值线每个方向只被跨过一次，不会制造贴线抖动。 */
+static double tourRamp(const double* knots, double step, double t)
+{
+    double x = fmod(t, step * TOUR_KNOTS) / step;     /* 0 .. TOUR_KNOTS */
+    int    i = (int)x;
+    double f = x - (double)i;
+    if (i < 0) { i = 0; f = 0.0; }                    /* t<0 不该发生，兜住 */
+    if (i >= TOUR_KNOTS) { i = TOUR_KNOTS - 1; f = 1.0; }
+    return knots[i] * (1.0 - f) + knots[(i + 1) % TOUR_KNOTS] * f;
+}
+
+/* ★实跑和 dump 必须共用这一个函数★
+ * 若 dump 自己再算一遍，验的就是那份副本，而现场跑的是另一份 ——
+ * 那种测试改了代码照样通过，等于没有。 */
+static void scenarioValues(Scenario scn, int tx, double t, double step,
+                           float out[P_N])
+{
+    if (scn == SCN_STEADY) {
+        /* ★原样保留 2026-08 那套 20 秒锯齿★ 它是 SOE 去抖实测数字的夹具，
+         * 改一个系数那些记录就全部作废。 */
+        double w = (double)(((long)t) % 20) / 20.0;
+        switch (tx) {
+            case 1:  /* T1 正常 */
+                out[P_H2]=18.0f+2.0f*(float)w;  out[P_CH4]=6.0f+0.5f*(float)w;
+                out[P_C2H6]=3.5f+0.2f*(float)w; out[P_C2H4]=2.0f+0.1f*(float)w;
+                out[P_C2H2]=0.0f;               out[P_OILTMP]=55.0f+1.5f*(float)w;
+                break;
+            case 2:  /* T2 局放：氢气 60→160，乙炔贴着 danger=2 抖 */
+                out[P_H2]=60.0f+100.0f*(float)w; out[P_CH4]=22.0f+8.0f*(float)w;
+                out[P_C2H6]=5.0f+1.0f*(float)w;  out[P_C2H4]=4.0f+1.0f*(float)w;
+                out[P_C2H2]=1.5f+0.8f*(float)w;  out[P_OILTMP]=58.0f+2.0f*(float)w;
+                break;
+            default: /* T3 过热 */
+                out[P_H2]=25.0f+5.0f*(float)w;   out[P_CH4]=90.0f+20.0f*(float)w;
+                out[P_C2H6]=40.0f+10.0f*(float)w;out[P_C2H4]=75.0f+25.0f*(float)w;
+                out[P_C2H2]=0.0f;                out[P_OILTMP]=88.0f+6.0f*(float)w;
+                break;
+        }
+        return;
+    }
+    /* tour */
+    const double (*tbl)[TOUR_KNOTS] = (tx == 1) ? TOUR_T1
+                                    : (tx == 2) ? TOUR_T2 : TOUR_T3;
+    for (int p = 0; p < P_N; ++p)
+        out[p] = (float)tourRamp(tbl[p], step, t);
+}
+
+/* ── dump 模式：只算不发 ────────────────────────────────────────────────────
+ * 列名与 alert_fixture_dump 对得上，于是可以直接
+ *     DGA_DUMP_SEC=5400 ./dga_61850_server | ./alert_limits... alert_fixture_dump
+ * 让**采集器自己那份评估器**算掩码，而不是在 Python 里再写一遍判据。
+ * ★辅助量必须一起打★：它们虽然恒定、一个位都不置，但少打一列就变成
+ * present=false（"没采到"），评估器对 TDCG/纤维素比值会改成"不表态" ——
+ * 算出来的掩码就不是现场那个掩码了。 */
+static void dumpCsv(Scenario scn, double seconds, double sample, double step)
+{
+    printf("H2,CH4,C2H6,C2H4,C2H2,oil_temp,CO,CO2,"
+           "micro_water,gas_content,core_current,clamp_current,oil_level,故障类型\n");
+    const char* scn_name = (scn == SCN_TOUR) ? "tour" : "steady";
+    for (double t = 0.0; t < seconds; t += sample) {
+        for (int tx = 1; tx <= 3; ++tx) {
+            float v[P_N];
+            scenarioValues(scn, tx, t, step, v);
+            /* 这 7 个常数必须与 pushAux() 一字不差 —— 它们就是现场那一轮的值 */
+            printf("%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,"
+                   "120.0,1500.0,12.0,1.2,15.0,12.0,85.0,"
+                   "补充-%s-T%d-t=%08.1f\n",
+                   v[P_H2], v[P_CH4], v[P_C2H6], v[P_C2H4], v[P_C2H2],
+                   v[P_OILTMP], scn_name, tx, t);
+        }
+    }
+}
+
 int main(int argc, char** argv)
 {
     int tcpPort = (argc > 1) ? atoi(argv[1]) : 15638;
+
+    /* ★默认 tour★ 这个程序只有一个用途 —— 演示/测试数据源，现场从不运行它。
+     * 默认给"演示起来有东西可看"的那套；steady 要显式要。 */
+    const char* scn_env = getenv("DGA_SCENARIO");
+    Scenario scn = SCN_TOUR;
+    if (scn_env != NULL && *scn_env != '\0') {
+        if      (strcmp(scn_env, "steady") == 0) scn = SCN_STEADY;
+        else if (strcmp(scn_env, "tour")   == 0) scn = SCN_TOUR;
+        else {
+            /* ★拼错不许静默兜底★ 兜底成 tour 的话，想用 steady 复现去抖
+             * 那组数字的人会拿到一份完全不同的数据，而且没有任何提示。 */
+            fprintf(stderr, "[dga61850] DGA_SCENARIO=%s 不认识"
+                            "（只能是 steady 或 tour）\n", scn_env);
+            return 2;
+        }
+    }
+    double step = 600.0;
+    const char* s = getenv("DGA_TOUR_STEP_SEC");
+    if (s != NULL && *s != '\0') {
+        step = atof(s);
+        if (step <= 0.0) {
+            fprintf(stderr, "[dga61850] DGA_TOUR_STEP_SEC 必须 > 0\n");
+            return 2;
+        }
+        /* 采集器 5 秒一拍、复位要连续 5 拍 = 25 秒。台阶短于这个数，
+         * CLEAR 永远不会认账，而"事件只有一半"是看不出来的。 */
+        if (step < 30.0)
+            fprintf(stderr, "[dga61850] ★警告★ 台阶 %.0f 秒 < 30 秒："
+                            "去抖需要连续 5 拍(约 25 秒)，CLEAR 可能永不产生\n", step);
+    }
+
+    const char* d = getenv("DGA_DUMP_SEC");
+    if (d != NULL && *d != '\0') {
+        const char* ds = getenv("DGA_DUMP_STEP");
+        double sample = (ds != NULL && *ds != '\0') ? atof(ds) : 5.0;
+        if (sample <= 0.0) {
+            fprintf(stderr, "[dga61850] DGA_DUMP_STEP 必须 > 0\n");
+            return 2;
+        }
+        dumpCsv(scn, atof(d), sample, step);
+        return 0;      /* ★不开服务端、不占端口★ */
+    }
 
     IedModel* model = IedModel_create("Transformer");
 
@@ -203,37 +419,44 @@ int main(int argc, char** argv)
 
     printf("[dga61850] 服务端就绪 :%d\n", tcpPort);
     printf("[dga61850] 对象引用形如 TransformerT1/SIML1.H2.mag.f (FC=MX)\n");
-    printf("[dga61850] T1=正常  T2=局放(氢气爬升+乙炔)  T3=过热(乙烯+油温高)\n");
+    if (scn == SCN_TOUR) {
+        printf("[dga61850] 场景 tour：台阶 %.0f 秒 × %d = 一轮 %.0f 分钟\n",
+               step, TOUR_KNOTS, step * TOUR_KNOTS / 60.0);
+        printf("[dga61850] T1=正常(掩码恒 0)  "
+               "T2=局放逐级发展→检修复原  T3=过热+一次负荷高峰(油温 72→97→72)\n");
+        printf("[dga61850] ★时间是压缩的★：几个月的发展压进 %.0f 分钟，"
+               "气体变化速率无物理意义，速率判据会被点亮\n",
+               step * TOUR_KNOTS / 60.0);
+    } else {
+        printf("[dga61850] 场景 steady：20 秒锯齿（去抖实测夹具）\n");
+        printf("[dga61850] T1=正常  T2=局放(氢气爬升+乙炔)  T3=过热(乙烯+油温高)\n");
+        printf("[dga61850] ★注意★ 这套场景的报警掩码几乎不变化，"
+               "中心 SOE 页会是空的 —— 想看事件请用 DGA_SCENARIO=tour\n");
+    }
     fflush(stdout);
 
     running = 1;
     signal(SIGINT,  sigint_handler);
     signal(SIGTERM, sigint_handler);
 
-    int k = 0;
+    /* ★用进程内累计秒数，不用 wall clock★ 取 time(NULL) 的话，重启一次
+     * 相位就跳到别处去，而 tour 的看点正是"按顺序逐级发展"。 */
+    double t = 0.0;
     while (running) {
-        /* 用一个缓慢的锯齿做漂移，让页面上的数字会动 */
-        float w = (float)(k % 20) / 20.0f;      /* 0 → 1 循环 */
-
-        /* T1 正常：★乙炔必须恒为 0★
-         * 诊断侧 C2H2_DETECT=0.0，**任何**可检出的乙炔都算放电指纹，
-         * 给个"看起来很小"的 0.1 也会被一路判进复检。 */
-        push(iedServer, &t1,
-             18.0f + 2.0f * w, 6.0f + 0.5f * w, 3.5f + 0.2f * w,
-             2.0f + 0.1f * w, 0.0f, 55.0f + 1.5f * w);
-
-        /* T2 局放：氢气从 60 爬到 160（越过 NORMAL_BAND 的 100），乙炔可检出 */
-        push(iedServer, &t2,
-             60.0f + 100.0f * w, 22.0f + 8.0f * w, 5.0f + 1.0f * w,
-             4.0f + 1.0f * w, 1.5f + 0.8f * w, 58.0f + 2.0f * w);
-
-        /* T3 过热：乙烯偏高、油温偏高，乙炔为 0（过热不产乙炔） */
-        push(iedServer, &t3,
-             25.0f + 5.0f * w, 90.0f + 20.0f * w, 40.0f + 10.0f * w,
-             75.0f + 25.0f * w, 0.0f, 88.0f + 6.0f * w);
+        float v[P_N];
+        /* 三台都走同一个 scenarioValues() —— ★与 dump 模式同一份实现★ */
+        scenarioValues(scn, 1, t, step, v);
+        push(iedServer, &t1, v[P_H2], v[P_CH4], v[P_C2H6],
+             v[P_C2H4], v[P_C2H2], v[P_OILTMP]);
+        scenarioValues(scn, 2, t, step, v);
+        push(iedServer, &t2, v[P_H2], v[P_CH4], v[P_C2H6],
+             v[P_C2H4], v[P_C2H2], v[P_OILTMP]);
+        scenarioValues(scn, 3, t, step, v);
+        push(iedServer, &t3, v[P_H2], v[P_CH4], v[P_C2H6],
+             v[P_C2H4], v[P_C2H2], v[P_OILTMP]);
 
         Thread_sleep(1000);
-        ++k;
+        t += 1.0;
     }
 
     printf("[dga61850] 正在停止…\n");

@@ -17,10 +17,10 @@
 
 | 路径 | 作用 |
 |---|---|
-| `DI 库/schema.sql` | 建库表 + 两个视图（ReplacingMergeTree 按业务键去重；窗口函数 diff 出报警 SOE） |
-| `DI 库/schema_current.sql` | 「当前状态」每台一行的表 + 物化视图 + 回填（总览页的地基） |
-| `DI 库/schema_waveform.sql` | 局放(含噪声)/振动的**特征值**长表。★中心只收计算值，原始波形留边缘★ |
-| `DI 库/migrate_v4_reserved.sql` | 给**已部署**的库补 v4 预留列 + ★重建物化视图★ + 回填 |
+| `di/schema.sql` | 建库表 + 两个视图（ReplacingMergeTree 按业务键去重；窗口函数 diff 出报警 SOE） |
+| `di/schema_current.sql` | 「当前状态」每台一行的表 + 物化视图 + 回填（总览页的地基） |
+| `di/schema_waveform.sql` | 局放(含噪声)/振动的**特征值**长表。★中心只收计算值，原始波形留边缘★ |
+| `di/migrate_v4_reserved.sql` | 给**已部署**的库补 v4 预留列 + ★重建物化视图★ + 回填 |
 | `ingest/history_consumer.py` | 订阅**三个**主题 → 抽列/归一 → 按目标表分组批量灌 DI 库。★`NUMERIC_COLS` 漏一个点名 = 中心静默丢弃（值只留 points_raw，独立列恒 NULL，零报错）★ |
 | `ingest/bridge_map.json` | device_id → (公司/站/变压器) 映射（consumer 与旧 collector_bridge 共用） |
 | `mqtt/` | 测试用 mosquitto broker（docker）+ 各协议模拟器 |
