@@ -391,6 +391,12 @@ def run_consumer(broker: str, port: int, topic_prefix: str,
             flush(client)
 
     # ★持久会话 + 手动 ack★（VERSION2 回调，去掉 v1 弃用告警）
+    if not hasattr(mqtt, "CallbackAPIVersion"):
+        # ★给一句看得懂的话★ 原来是 AttributeError，systemd 里每 3 秒刷一屏回溯，
+        # 看不出是"包版本低"。paho 2.0 起才有这个接口。
+        raise SystemExit("★paho-mqtt 版本过低（需要 >=2.0，当前 %s）★ 装：sudo pip3 install "
+                         "'paho-mqtt>=2' --break-system-packages"
+                         % getattr(__import__("paho.mqtt", fromlist=["x"]), "__version__", "1.x"))
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
                          client_id=CONSUMER_CLIENT_ID,
                          clean_session=False, manual_ack=True)

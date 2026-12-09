@@ -366,6 +366,20 @@ def main():
         "stack.sh 的端口表不写死 8123（库可能在别的端口，如 15628）")
     chk("systemctl cat \"$IC_DI_UNIT\"" in st,
         "stack.sh 对没有 systemd 单元的库按 /ping 判断，不报假 down")
+    # ★paho 的判据是"有没有 2.x 接口"，不是"在不在"★ 发行版自带 1.x，没有
+    # CallbackAPIVersion；若 deps_python 又把它装回来，两个北向服务会以 3 秒一次
+    # 崩溃重启（2026-12-09 实测 672 次），而 find_spec 式的"在不在"判断照样放行。
+    ins = open(INSTALL_SH, encoding="utf-8").read()
+    dp = ins[ins.index("deps_python()"):ins.index("build_collector()")]
+    dp_code = "\n".join(l for l in dp.splitlines() if not l.lstrip().startswith("#"))
+    chk("python3-paho-mqtt" not in dp_code,
+        "deps_python 不用 apt 装 python3-paho-mqtt（发行版是 1.x，没有 CallbackAPIVersion）")
+    chk("CallbackAPIVersion" in dp_code and "paho-mqtt>=2" in dp_code,
+        "deps_python 按「有没有 2.x 接口」判断并装 paho-mqtt>=2")
+    for f in ("center_sink/ingest/history_consumer.py", "edge_diagnose/pipeline/result_uploader.py"):
+        t = open(os.path.join(_ROOT, f), encoding="utf-8").read()
+        chk('hasattr(mqtt, "CallbackAPIVersion")' in t,
+            f"{os.path.basename(f)} 在 paho 版本过低时给可读退出信息，不是 AttributeError 回溯")
     chk("center-web.env" in st and "di-admin.env" in st,
         "stack.sh 的库地址/账号取自配置文件与只读账号 center-web.env，不再要求手工 export")
 

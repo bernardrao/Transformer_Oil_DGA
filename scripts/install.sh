@@ -147,8 +147,11 @@ deps_python() {   # ★不含 torch★ 那 2GB 是中心融合模型才用的，
         # ★一个一个装，不要写成一行★ `apt-get install a b c` 里只要有一个包名
         # 在这个发行版上不存在，**整条命令失败、一个都不装** —— 然后下面的 pip
         # 分支会把 numpy 单独装进 /usr/local，正好制造出本函数要防的那个坑。
-        for p in python3-numpy python3-pandas python3-openpyxl python3-flask \
-                 python3-paho-mqtt; do
+        # ★不装 python3-paho-mqtt★ 发行版自带的是 1.x，而代码用 2.x 才有的
+        # mqtt.CallbackAPIVersion —— 装了它，下面"在不在"的判断就会放行，
+        # 两个北向服务随即以 3 秒一次的节奏崩溃重启（2026-12-09 实测 672 次）。
+        # paho 是纯 Python，没有 numpy/pandas 那种二进制耦合，交给 pip 装最新即可。
+        for p in python3-numpy python3-pandas python3-openpyxl python3-flask; do
             sudo apt-get install -y --no-install-recommends "$p" >/dev/null 2>&1 \
                 && echo "    apt $p" || _warn "本发行版没有 $p，稍后用 pip 补"
         done
@@ -165,7 +168,10 @@ deps_python() {   # ★不含 torch★ 那 2GB 是中心融合模型才用的，
     [ ${#missing[@]} -gt 0 ] && missing=(numpy pandas)
     _py_spec openpyxl        || missing+=(openpyxl)
     _py_spec flask           || missing+=(flask)
-    _py_spec paho.mqtt       || missing+=(paho-mqtt)
+    # ★paho 的判据是"有没有 2.x 的接口"，不是"在不在"★ 同 numpy/pandas 那条：
+    # 装着不等于能用。1.x 也能 import，只是没有 CallbackAPIVersion。
+    python3 -c "import paho.mqtt.client as c; c.CallbackAPIVersion" 2>/dev/null \
+        || missing+=('paho-mqtt>=2')
     if [ ${#missing[@]} -gt 0 ]; then
         _info "用 pip 补：${missing[*]}"
         # ★必须 sudo★ 不带 sudo 时 pip 会 "Defaulting to user installation"
@@ -176,7 +182,12 @@ deps_python() {   # ★不含 torch★ 那 2GB 是中心融合模型才用的，
     fi
 
     if _py_abi_check; then
-        _info "numpy / pandas / flask / paho 就位"
+        # 装完回头核一遍：pip 说成功，不等于 import 到的就是新的那份（路径顺序会遮挡）
+        if ! python3 -c "import paho.mqtt.client as c; c.CallbackAPIVersion" 2>/dev/null; then
+            _die "paho-mqtt 装了但 import 到的仍是 1.x：$(python3 -c 'import paho.mqtt as m;print(m.__file__)' 2>&1)"
+            return 1
+        fi
+        _info "numpy / pandas / flask / paho($(python3 -c 'import paho.mqtt as m;print(m.__version__)')) 就位"
     else
         _die "★Python 依赖装坏了，往下走没有意义★ 两种修法，任选其一："
         cat >&2 <<'EOF'
