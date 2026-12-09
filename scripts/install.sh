@@ -418,6 +418,11 @@ install_units() {   # 渲染模板 → /etc/systemd/system。参数：组名或�
         *) _die "IC_DGA_SCENARIO=$IC_DGA_SCENARIO 不认识（只能 steady 或 tour）"
            return 1 ;;
     esac
+    # ★DI_URL 会被渲进单元文件★ 单元文件是 644、systemctl cat 谁都看得见，
+    # 所以 URL 里不许带 user:pass@ —— 口令只能在 600 的 EnvironmentFile 里。
+    case "$DI_URL" in
+        *://*:*@*|*://*@*) _die "DI_URL 里带了账号口令（user:pass@），不能渲进单元文件；口令请放配置文件的 DI_ADMIN_PASSWORD"; return 1 ;;
+    esac
     install_credentials || return 1
     local n=0
     while read -r u; do
@@ -427,12 +432,13 @@ install_units() {   # 渲染模板 → /etc/systemd/system。参数：组名或�
         # 逐行 sed / while read 会把续行和缩进弄坏，而 systemd 对缩进敏感。
         sudo mkdir -p "$IC_UNIT_DIR"
         python3 - "$tpl" "$IC_SRC" "$IC_BUILD" "$IC_RUN" \
-                 "$IC_DGA_SCENARIO" "$IC_DGA_TOUR_STEP_SEC" \
+                 "$IC_DGA_SCENARIO" "$IC_DGA_TOUR_STEP_SEC" "$DI_URL" "$DI_DB_NAME" \
                  <<'PY' | sudo tee "$IC_UNIT_DIR/$u" >/dev/null
 import sys
 t = open(sys.argv[1], encoding='utf-8').read()
 for k, v in (('@SRC@', sys.argv[2]), ('@BUILD@', sys.argv[3]), ('@RUN@', sys.argv[4]),
-             ('@SCENARIO@', sys.argv[5]), ('@TOURSTEP@', sys.argv[6])):
+             ('@SCENARIO@', sys.argv[5]), ('@TOURSTEP@', sys.argv[6]),
+             ('@DI_URL@', sys.argv[7]), ('@DI_DB@', sys.argv[8])):
     t = t.replace(k, v)
 sys.stdout.write(t)
 PY
@@ -900,7 +906,23 @@ TIP
     install_units edge north center timers || return 1
     migrate_credentials
     enable_units  edge north center timers || return 1
-    _step "演示环境就绪"
+    # ★不能无条件宣布"就绪"★ 单元 enable --now 成功只说明"起了"，
+    # 不说明库连得上、broker 起得来。2026-12-09 就出现过：打着"就绪"，
+    # 而 broker 没起、中心库读不到、两个北向服务在反复重启。
+    _step "收尾核对"
+    local notready=()
+    curl -s --max-time 5 "$DI_URL/ping" | grep -q Ok || notready+=("DI 库 $DI_URL /ping 不通")
+    ss -ltn 2>/dev/null | grep -q ":15631 " || notready+=("MQTT broker :15631 没在监听（北向会断）")
+    for u in center-web center-sink-consumer edge-result-uploader; do
+        [ "$(systemctl is-active "$u" 2>/dev/null)" = active ] || notready+=("$u 不是 active（$(systemctl is-active "$u" 2>/dev/null)）")
+    done
+    if [ ${#notready[@]} -gt 0 ]; then
+        _step "★演示环境尚未完全就绪★"
+        printf '    ✗ %s\n' "${notready[@]}"
+        _warn "  查原因：journalctl -u <单元名> -n 30 --no-pager；总览：bash $IC_SRC/scripts/stack.sh status"
+    else
+        _step "演示环境就绪"
+    fi
     bash "$IC_SRC/scripts/stack.sh" status
     _info "页面：:15680 边缘HMI  :15681 边缘高级版  :15690 中心看板"
     _info "模拟源场景 $IC_DGA_SCENARIO，台阶 ${IC_DGA_TOUR_STEP_SEC}s × 9 = 一轮 $((IC_DGA_TOUR_STEP_SEC * 9 / 60)) 分钟"

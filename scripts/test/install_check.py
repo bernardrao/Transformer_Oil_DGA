@@ -334,6 +334,33 @@ def main():
     chk("Authorization" in hc_code and "ch_check_identity" in hc_code,
         "history_consumer 用 Basic 认证，且启动时核对 currentUser()")
 
+    # ═══════════════════════════════════════════════════════════════════
+    hdr("⑫ DI 库地址必须贯穿：配置文件 → 建表 → 服务单元 → status（★不许写死★）")
+    # 配置文件里改了 DI_URL，建表能成功，而两个中心服务若仍写死 localhost:8123，
+    # 表现就是它们反复重启（activating）、总览 503 —— 且 db_schema 全绿。
+    for f in ("center-web.service.in", "center-sink-consumer.service.in"):
+        t = open(os.path.join(TPL_DIR, f), encoding="utf-8").read()
+        code = "\n".join(l for l in t.splitlines() if not l.lstrip().startswith("#"))
+        chk("8123" not in code and "DI_URL=@DI_URL@" in code and "DI_DB=@DI_DB@" in code,
+            f"{f} 的库地址/库名来自占位符，不写死")
+    tmp2 = tempfile.mkdtemp(prefix="install_check_url_")
+    rc, out = sh("install_units center", env={
+        "DI_CONF": "/nonexistent", "DI_URL": "http://10.9.8.7:9123", "DI_DB_NAME": "center2",
+        "IC_UNIT_DIR": os.path.join(tmp2, "u"), "IC_CRED_DIR": os.path.join(tmp2, "c")})
+    try:
+        u = open(os.path.join(tmp2, "u", "center-web.service"), encoding="utf-8").read()
+    except OSError:
+        u = ""
+    chk(rc == 0 and "DI_URL=http://10.9.8.7:9123" in u and "DI_DB=center2" in u,
+        "自定义 DI_URL/DI_DB_NAME 真的渲进了 center-web 单元")
+    rc, out = sh("install_units center", env={
+        "DI_CONF": "/nonexistent", "DI_URL": "http://u:pw@h:1",
+        "IC_UNIT_DIR": os.path.join(tmp2, "u3"), "IC_CRED_DIR": os.path.join(tmp2, "c")})
+    chk(rc != 0, "DI_URL 里带 user:pass@ 时拒绝渲染（单元文件是 644，不许有口令）")
+    st = open(os.path.join(_ROOT, "scripts", "stack.sh"), encoding="utf-8").read()
+    chk("center-web.env" in st and "di-admin.env" in st,
+        "stack.sh 的库地址/账号取自配置文件与只读账号 center-web.env，不再要求手工 export")
+
     print("\n" + "=" * 74)
     print(f"通过 {_pass} / 失败 {_fail}")
     print("=" * 74)

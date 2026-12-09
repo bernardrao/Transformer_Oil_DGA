@@ -50,9 +50,21 @@ SRC="$IC_SRC"; RUN="$IC_RUN"; DB="$IC_DB"; BUILD="$IC_BUILD"
 # 曾经这里留了个默认口令。默认口令一旦对不上（换机器、改密码），curl 返回空串，
 # 于是 "center.readings   行" 打成一片空白 —— 而"行数确实没涨"和"根本没查成"
 # 长得一模一样。那正是本项目最怕的那类漏报：故障被显示成了正常。
+#: ★按行解析，不 source★（口令里可能有 $ 与反引号）。只认一个键。
+_env_get() { # 文件 键 → 值（没有则空）
+    [ -r "$1" ] || return 0
+    sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" | tail -1 | sed 's/^"\(.*\)"$/\1/; s/^'"'"'\(.*\)'"'"'$/\1/'
+}
+_CRED_DIR="${IC_CRED_DIR:-/etc/dga}"
+#: 地址：环境变量 > 装机配置文件 di-admin.env 的 DI_URL > 默认。
+#: ★必须与 install.sh 用同一个来源★，否则装机连的是 A、status 查的是 B，两边都不报错。
+IC_DI_URL="${IC_DI_URL:-$(_env_get "${DI_CONF:-$_CRED_DIR/di-admin.env}" DI_URL)}"
 IC_DI_URL="${IC_DI_URL:-http://localhost:8123}"
+#: 账号：环境变量 > ★只读账号 center-web.env★。status 只读，不该拿管理员去查；
+#: 而且那份文件本来就在，不必再让人 export 一遍。
+IC_DI_USER="${IC_DI_USER:-$(_env_get "$_CRED_DIR/center-web.env" DI_USER)}"
 IC_DI_USER="${IC_DI_USER:-default}"
-IC_DI_PASSWORD="${IC_DI_PASSWORD:-}"
+IC_DI_PASSWORD="${IC_DI_PASSWORD:-$(_env_get "$_CRED_DIR/center-web.env" DI_PASSWORD)}"
 #: DI 库的 systemd 单元名。本机的 fork 叫 skd-server；现场若不同就覆盖它。
 IC_DI_UNIT="${IC_DI_UNIT:-skd-server}"
 CH="$IC_DI_URL/?user=$IC_DI_USER&password=$IC_DI_PASSWORD"
