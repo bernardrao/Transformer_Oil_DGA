@@ -19,9 +19,15 @@
  *     文件为准替换，与 config 里的 object_ref 一起改。
  *
  * 三台的演示场景（目的是让两条判别分支都能看到，不是模拟真实故障物理）：
- *     T1 正常   —— 乙炔恒为 0，气体在正常带内小幅漂移  → 判别应为「正常」
- *     T2 局放   —— 氢气持续爬升 + 可检出乙炔            → 判别应为「复检」
- *     T3 过热   —— 乙烯偏高 + 油温偏高                  → 判别应为「复检」
+ *     T1 正常   —— 乙炔恒为 0，气体在正常带内小幅漂移
+ *     T2 局放   —— 可检出乙炔（steady 还叠了氢气爬升，tour 把氢气压在注意值以下）
+ *     T3 过热   —— 乙烯偏高 + 油温偏高
+ *
+ * ★判别结论随场景和相位而变，别在这里写死★ steady 下 T2/T3 长期都是「复检」；
+ *   tour 下两台都有**回到正常**的区间（T2 检修复原后、T3 负荷降下来之后），
+ *   一轮 90 分钟里大约有 38 分钟两台都不在报警级。所以任何"T3 应该是红的"
+ *   这类断言都会按相位随机失败 —— 实测现有的 C/D 两节测试里没有这种断言
+ *   （soe_debounce_check 查 T2 近 6 小时跳变，对"本来就没跳变"有专门分支）。
  *
  * ═══════════════════════════════════════════════════════════════════════════
  *  两套场景：DGA_SCENARIO=steady | tour（默认 tour）
@@ -165,21 +171,44 @@ static void buildTransformer(IedModel* model, DgaNode* out, const char* ldName)
 }
 
 /* 辅助量：三台一律给同一组**恒定正常值**（都落在页面一级阈值以内 → 绿框）。
- * ★总烃是算出来的★ 总烃 = CH4+C2H6+C2H4+C2H2，给常数会与上面四个气体自相矛盾
+ *
+ * ★★★ 只有这一份，pushAux() 和 dumpCsv() 都读它 ★★★
+ * 这几个数虽然恒定、一个报警位都不置，但它们**参与**判定：
+ *   · CO/CO2 = 120/1500 = 0.08，而 co_over_co2 的 alarm 是 0.1 ——
+ *     ★只差 0.02★。把 CO2 调到 1100 就越线，现场 bit6（纤维素降解）永久置位。
+ *   · TDCG 含 CO（不是总烃），改 CO 会动 bit7。
+ * 所以若 dump 侧另抄一份，改了 pushAux 而测试照样 17 项全过 ——
+ * 验证通过、现场多一个永久报警位，没有任何东西会报出来。
+ */
+enum { A_CO = 0, A_CO2, A_H2O, A_O2, A_N2, A_GASCNT,
+       A_CORE, A_CLAMP, A_OILLEV, A_N };
+static const float AUX[A_N] = {
+    /* CO            */   120.0f,
+    /* CO2           */  1500.0f,
+    /* micro_water   */    12.0f,
+    /* O2            */  6000.0f,
+    /* N2            */ 55000.0f,
+    /* gas_content   */     1.2f,
+    /* core_current  */    15.0f,
+    /* clamp_current */    12.0f,
+    /* oil_level     */    85.0f,
+};
+
+/* ★总烃是算出来的★ 总烃 = CH4+C2H6+C2H4+C2H2，给常数会与上面四个气体自相矛盾
  * （T3 的烃类加起来约 250，若总烃写死 30，连总烃告警灯都会跟着说谎）。 */
 static void pushAux(IedServer srv, DgaNode* n,
                     float ch4, float c2h6, float c2h4, float c2h2)
 {
-    IedServer_updateFloatAttributeValue(srv, n->co,            120.0f);
-    IedServer_updateFloatAttributeValue(srv, n->co2,          1500.0f);
+    IedServer_updateFloatAttributeValue(srv, n->co,            AUX[A_CO]);
+    IedServer_updateFloatAttributeValue(srv, n->co2,           AUX[A_CO2]);
     IedServer_updateFloatAttributeValue(srv, n->total_hc, ch4 + c2h6 + c2h4 + c2h2);
-    IedServer_updateFloatAttributeValue(srv, n->micro_water,    12.0f);
-    IedServer_updateFloatAttributeValue(srv, n->o2,           6000.0f);
-    IedServer_updateFloatAttributeValue(srv, n->n2,          55000.0f);
-    IedServer_updateFloatAttributeValue(srv, n->gas_content,     1.2f);
-    IedServer_updateFloatAttributeValue(srv, n->core_current,   15.0f);
-    IedServer_updateFloatAttributeValue(srv, n->clamp_current,  12.0f);
-    IedServer_updateFloatAttributeValue(srv, n->oil_level,       85.0f);
+    IedServer_updateFloatAttributeValue(srv, n->micro_water,   AUX[A_H2O]);
+    IedServer_updateFloatAttributeValue(srv, n->o2,            AUX[A_O2]);
+    IedServer_updateFloatAttributeValue(srv, n->n2,            AUX[A_N2]);
+    IedServer_updateFloatAttributeValue(srv, n->gas_content,   AUX[A_GASCNT]);
+    IedServer_updateFloatAttributeValue(srv, n->core_current,  AUX[A_CORE]);
+    IedServer_updateFloatAttributeValue(srv, n->clamp_current, AUX[A_CLAMP]);
+    IedServer_updateFloatAttributeValue(srv, n->oil_level,     AUX[A_OILLEV]);
 }
 
 /* v4 预留位里的温湿度组：接上模拟源，让这条路径**永远被走到**。
@@ -332,7 +361,8 @@ static void scenarioValues(Scenario scn, int tx, double t, double step,
  * 让**采集器自己那份评估器**算掩码，而不是在 Python 里再写一遍判据。
  * ★辅助量必须一起打★：它们虽然恒定、一个位都不置，但少打一列就变成
  * present=false（"没采到"），评估器对 TDCG/纤维素比值会改成"不表态" ——
- * 算出来的掩码就不是现场那个掩码了。 */
+ * 算出来的掩码就不是现场那个掩码了。常数直接读 AUX[]，★不另抄一份★。
+ * （O2/N2 不打：评估器里没有这两个量，打了也没有对应的列可读。） */
 static void dumpCsv(Scenario scn, double seconds, double sample, double step)
 {
     printf("H2,CH4,C2H6,C2H4,C2H2,oil_temp,CO,CO2,"
@@ -342,12 +372,14 @@ static void dumpCsv(Scenario scn, double seconds, double sample, double step)
         for (int tx = 1; tx <= 3; ++tx) {
             float v[P_N];
             scenarioValues(scn, tx, t, step, v);
-            /* 这 7 个常数必须与 pushAux() 一字不差 —— 它们就是现场那一轮的值 */
             printf("%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,"
-                   "120.0,1500.0,12.0,1.2,15.0,12.0,85.0,"
+                   "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,"
                    "补充-%s-T%d-t=%08.1f\n",
                    v[P_H2], v[P_CH4], v[P_C2H6], v[P_C2H4], v[P_C2H2],
-                   v[P_OILTMP], scn_name, tx, t);
+                   v[P_OILTMP],
+                   AUX[A_CO], AUX[A_CO2], AUX[A_H2O], AUX[A_GASCNT],
+                   AUX[A_CORE], AUX[A_CLAMP], AUX[A_OILLEV],
+                   scn_name, tx, t);
         }
     }
 }

@@ -875,12 +875,20 @@ TIP
     # ★先把要删的东西摆出来再问★ "DROP DATABASE center" 这句话本身不含信息量：
     # 看不见里面是三张演示表还是三年归档。库名打错一个字母、或者 DI_DB_NAME
     # 被某个 env 文件改过，确认环节照样会通过 —— 因为要确认的只是那个名字。
-    if _di_need_admin 2>/dev/null; then
-        local inv
+    # ★_di_need_admin 的交互提问必须让人看见★ 它在没口令时会 read 一个口令；
+    # 把它的 stderr 丢掉的话，提示语没了而脚本停在那儿等输入 —— 看起来是卡死。
+    local inv irc
+    if _di_need_admin; then
         inv=$(_di_sql "SELECT name, engine, formatReadableSize(total_bytes), total_rows
                        FROM system.tables WHERE database='$target'
-                       ORDER BY name FORMAT TSV")
-        if [ -n "$inv" ]; then
+                       ORDER BY name FORMAT TSV"); irc=$?
+        # ★必须看返回码★ _di_sql 失败时把库的报错原文打在 stdout 上
+        # （这个库连错误也用 200 返回）。不看 rc 的话，"Authentication failed"
+        # 会被当成表清单印在"库里现在有"底下 —— 读起来就是"库是空的/有张怪表"。
+        if [ $irc -ne 0 ]; then
+            _warn "列不出库里有什么：$(printf '%.120s' "$inv")"
+            _warn "  ★下面的确认等于只核对了库名★"
+        elif [ -n "$inv" ]; then
             echo "  ── 库 $target 现在有（名字 / 引擎 / 占用 / 行数）──"
             printf '%s\n' "$inv" | sed 's/^/    /'
         else

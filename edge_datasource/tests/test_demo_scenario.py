@@ -53,12 +53,47 @@ SIM = os.path.join(IC_BUILD, "dga_61850_server")
 EVAL = os.path.join(IC_BUILD, "alert_fixture_dump")
 STACK = os.path.join(_ROOT, "edge_collector", "config", "stack.json")
 
-#: 采集器的 poll_interval（stack.json 三台都是 5.0）。一拍 = 一行 cache_ring。
-POLL_SEC = 5.0
-#: center_sink/di/schema.sql 的 SOE_HOLD_SAMPLES。★两处必须一致★
-HOLD = 5
-#: 模拟源里 TOUR_KNOTS。台阶数，一轮 = 台阶数 × 台阶秒数。
-KNOTS = 9
+def _read(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+#: ★这三个数一个都不在本文件里写死★ 写死的话它们就是"第二份口径"：
+#: 哪天视图把 ROWS BETWEEN 4 PRECEDING 改成 9、或者 poll_interval 从 5 秒
+#: 改成 60 秒，本测试照样用老数算、照样全绿，而现场的事件数早就变了。
+#: 解析失败就直接 die_not_run —— ★"读不到" 不许退化成 "用默认值"★。
+def _poll_sec():
+    """采集器的 poll_interval。一拍 = 一行 cache_ring = SOE 的一个采样。"""
+    import json as _j
+    d = _j.loads(_read(STACK))
+    vals = {dv["iec61850"]["poll_interval"] for dv in d["devices"]
+            if dv.get("iec61850")}
+    if len(vals) != 1:
+        die_not_run(f"三台的 poll_interval 不一致：{vals} —— "
+                    "SOE 去抖是按**拍**算的，节奏不同就没有单一的"
+                    "「几秒钟等于 5 拍」，这条测试的前提不成立")
+    return float(vals.pop())
+
+
+def _hold_samples():
+    """SOE_HOLD_SAMPLES：从视图的 `ROWS BETWEEN n PRECEDING` 反推（n+1）。"""
+    import re as _r
+    s = _read(os.path.join(_ROOT, "center_sink", "di", "schema.sql"))
+    m = _r.search(r"ROWS\s+BETWEEN\s+(\d+)\s+PRECEDING\s+AND\s+CURRENT\s+ROW", s)
+    if not m:
+        die_not_run("schema.sql 里找不到 alert_events 的 "
+                    "`ROWS BETWEEN n PRECEDING`（去抖窗口）")
+    return int(m.group(1)) + 1
+
+
+def _knots():
+    """模拟源的 TOUR_KNOTS。"""
+    import re as _r
+    s = _read(os.path.join(_ROOT, "edge_datasource", "src", "dga_61850_server.c"))
+    m = _r.search(r"#define\s+TOUR_KNOTS\s+(\d+)", s)
+    if not m:
+        die_not_run("dga_61850_server.c 里找不到 #define TOUR_KNOTS")
+    return int(m.group(1))
 
 _fail = 0
 _pass = 0
@@ -162,6 +197,13 @@ if not os.access(EVAL, os.X_OK):
 if not os.path.isfile(STACK):
     die_not_run(f"没有 {STACK}（阈值从这里读，★不在本测试里内置任何阈值数字★）")
 
+#: 一拍几秒（采集器 stack.json）、几拍算复位（视图的去抖窗）、一轮几个台阶（C 源）
+POLL_SEC = _poll_sec()
+HOLD = _hold_samples()
+KNOTS = _knots()
+print(f"口径（都是从源文件读的，本文件不写死）："
+      f"poll_interval={POLL_SEC:g}s  SOE_HOLD_SAMPLES={HOLD}  TOUR_KNOTS={KNOTS}")
+
 STEP = 600.0                       # 模拟源的默认台阶
 CYCLE = STEP * KNOTS               # 一轮 = 5400 秒 = 90 分钟
 print(f"场景 tour：台阶 {STEP:.0f}s × {KNOTS} = 一轮 {CYCLE/60:.0f} 分钟；"
@@ -174,6 +216,23 @@ hdr("① alarm ⊆ warn（全系统都靠这条不变量）")
 bad = [(tx, t, w, a) for tx, rows in M.items() for t, w, a in rows if a & ~w]
 chk(not bad, f"每一行的 event_alarm 都是 event_warn 的子集"
              f"（{len(bad)} 行违反）{bad[:2]}")
+
+# ★只许出现这几位★ 这条钉的是模拟源里那组"恒定正常"的辅助量常数（AUX[]）：
+# CO/CO2 = 120/1500 = 0.08，而 co_over_co2 的 alarm 是 0.1 —— ★只差 0.02★。
+# 谁把 CO2 调成 1100，现场就会多一个**永久置位**的 bit6（纤维素降解），
+# 而没有任何东西会报出来：掩码里多一位，页面只是多亮一个灯。
+# 允许的位：0 乙炔检出 / 1 特征气体越限 / 3 总烃 / 8 油温 / 24 第三级 / 25 第四级
+ALLOWED = {0, 1, 3, 8, 24, 25}
+seen_all = set()
+for rows in M.values():
+    for _, w, a in rows:
+        seen_all |= set(bits(w)) | set(bits(a))
+extra = sorted(seen_all - ALLOWED)
+chk(not extra,
+    f"掩码里只出现预期的位 {sorted(seen_all)}（多出来的：{extra}）—— "
+    "多一位就说明某个'恒定正常'的辅助量越线了："
+    "bit2 质量/bit4 含气量/bit5 CO/bit6 纤维素比值/bit7 TDCG/"
+    "bit9 油位/bit10 微水/bit16-17 接地电流")
 
 hdr("② T1 是干净的正常台：一个事件都不该有")
 # ★这台的价值就是"不报"★ 演示屏上必须有一台始终安静的，否则没法说明
